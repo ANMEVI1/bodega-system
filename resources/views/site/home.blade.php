@@ -23,7 +23,7 @@
                         </p>
 
                         <h1 data-cinema-enter style="--enter-delay: 1"
-                            class="font-editorial mt-5 max-w-2xl text-[2.85rem] font-medium leading-[0.98] tracking-[-0.025em] text-[#192315] sm:text-[4rem] lg:text-[4.65rem]">
+                            class="font-editorial mt-5 max-w-2xl text-[2.85rem] font-medium leading-[0.98] tracking-tight text-[#192315] sm:text-[4rem] lg:text-[4.65rem]">
                             {{ $hero->title }}
                         </h1>
 
@@ -99,7 +99,7 @@
                         data-bodega-viewport
                         data-model-url="{{ asset('models/bodega-3d.glb') }}"
                         data-bodega-catalog="{{ json_encode($catalogPreviewPayload) }}"
-                        class="bodega-viewport relative aspect-[5/4] w-full overflow-hidden bg-[#192315] sm:aspect-[16/12]"
+                        class="bodega-viewport relative aspect-5/4 w-full overflow-hidden bg-[#192315] sm:aspect-16/12"
                     >
                         <img
                             src="{{ asset('images/bodega-peru.jpg') }}"
@@ -116,7 +116,7 @@
 
                         {{-- Estado de carga 3D (Spinner circular + progreso real .glb) & expand --}}
                         <div class="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-2">
-                            <div data-bodega-loading class="inline-flex min-w-[168px] flex-col gap-1.5 rounded-[2px] border border-[#FAF7EF]/25 bg-[#192315]/92 px-3 py-2 text-[10px] font-semibold text-[#F4EFE4] shadow-md">
+                            <div data-bodega-loading class="inline-flex min-w-42 flex-col gap-1.5 rounded-xs border border-[#FAF7EF]/25 bg-[#192315]/92 px-3 py-2 text-[10px] font-semibold text-[#F4EFE4] shadow-md">
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="inline-flex items-center gap-1.5">
                                         <svg class="editorial-spinner-ring size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -127,18 +127,18 @@
                                     </span>
                                     <span data-bodega-progress-text class="font-mono-num text-[#D8B49A]">0%</span>
                                 </div>
-                                <div class="h-[2px] w-full overflow-hidden rounded-full bg-[#FAF7EF]/15">
+                                <div class="h-0.5 w-full overflow-hidden rounded-full bg-[#FAF7EF]/15">
                                     <div data-bodega-progress-bar class="h-full w-[8%] bg-[#D8B49A] transition-[width] duration-150 ease-out"></div>
                                 </div>
                             </div>
-                            <span data-bodega-hover-tip class="hidden rounded-[2px] border border-[#192315]/25 bg-[#FAF7EF] px-2.5 py-1 text-[11px] font-semibold text-[#192315] shadow-md"></span>
+                            <span data-bodega-hover-tip class="hidden rounded-xs border border-[#192315]/25 bg-[#FAF7EF] px-2.5 py-1 text-[11px] font-semibold text-[#192315] shadow-md"></span>
                             <button
                                 type="button"
                                 data-bodega-expand
                                 aria-pressed="false"
                                 title="Ampliar visor 3D"
                                 aria-label="Ampliar o contraer visor 3D"
-                                class="pointer-events-auto ml-auto inline-flex size-8 items-center justify-center rounded-[2px] border border-[#FAF7EF]/30 bg-[#192315]/90 text-[#F4EFE4] transition-colors hover:bg-[#192315]"
+                                class="pointer-events-auto ml-auto inline-flex size-8 items-center justify-center rounded-xs border border-[#FAF7EF]/30 bg-[#192315]/90 text-[#F4EFE4] transition-colors hover:bg-[#192315]"
                             >
                                 <svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>
@@ -286,22 +286,22 @@
                         <span class="font-mono-num text-[10px] font-semibold uppercase tracking-[0.2em] text-[#263822]">
                             Bodega en vivo · {{ count($aboutPillars) }} pilares
                         </span>
-                        <span data-matrix-state class="font-mono-num hidden rounded-[2px] border border-[#192315]/15 bg-[#FAF7EF]/85 px-2 py-0.5 text-[10px] font-semibold text-[#595548] sm:inline-block">
+                        <span data-matrix-state class="font-mono-num hidden rounded-xs border border-[#192315]/15 bg-[#FAF7EF]/85 px-2 py-0.5 text-[10px] font-semibold text-[#595548] sm:inline-block">
                             Flujo activo
                         </span>
                     </div>
 
                     <div class="flex items-center gap-1.5">
                         <button type="button" data-matrix-prev aria-label="Desplazar banner a la izquierda"
-                                class="grid size-8 place-items-center rounded-[2px] border border-[#192315]/18 bg-[#FAF7EF] text-[#192315] transition-colors hover:border-[#192315] hover:bg-white">
+                                class="grid size-8 place-items-center rounded-xs border border-[#192315]/18 bg-[#FAF7EF] text-[#192315] transition-colors hover:border-[#192315] hover:bg-white">
                             <x-icon name="arrow-left" class="size-3.5" />
                         </button>
                         <button type="button" data-matrix-toggle aria-pressed="false"
-                                class="font-mono-num inline-flex h-8 items-center rounded-[2px] border border-[#192315]/18 bg-[#FAF7EF] px-3 text-[10px] font-semibold uppercase tracking-wider text-[#192315] transition-colors hover:border-[#192315] hover:bg-white">
+                                class="font-mono-num inline-flex h-8 items-center rounded-xs border border-[#192315]/18 bg-[#FAF7EF] px-3 text-[10px] font-semibold uppercase tracking-wider text-[#192315] transition-colors hover:border-[#192315] hover:bg-white">
                             Pausar
                         </button>
                         <button type="button" data-matrix-next aria-label="Desplazar banner a la derecha"
-                                class="grid size-8 place-items-center rounded-[2px] border border-[#192315]/18 bg-[#FAF7EF] text-[#192315] transition-colors hover:border-[#192315] hover:bg-white">
+                                class="grid size-8 place-items-center rounded-xs border border-[#192315]/18 bg-[#FAF7EF] text-[#192315] transition-colors hover:border-[#192315] hover:bg-white">
                             <x-icon name="arrow-right" class="size-3.5" />
                         </button>
                     </div>
@@ -311,11 +311,11 @@
                 <div data-matrix-viewport class="matrix-carousel-viewport relative z-10 cursor-grab touch-pan-y overflow-hidden select-none active:cursor-grabbing">
                     <div data-matrix-track class="matrix-carousel-track flex gap-4 pl-4 sm:gap-5 sm:pl-6">
                         @foreach($aboutPillars as $pillar)
-                            <article class="group flex w-[288px] shrink-0 flex-col justify-between rounded-[2px] border border-[#192315]/18 bg-[#FAF7EF]/95 p-6 backdrop-blur-[2px] transition-colors duration-200 hover:border-[#A44A28]/55 hover:bg-white sm:w-[325px]">
+                            <article class="group flex w-[288px] shrink-0 flex-col justify-between rounded-xs border border-[#192315]/18 bg-[#FAF7EF]/95 p-6 backdrop-blur-[2px] transition-colors duration-200 hover:border-[#A44A28]/55 hover:bg-white sm:w-81.25">
                                 <div>
                                     <div class="flex items-center justify-between gap-2 border-b border-[#192315]/12 pb-3">
                                         <span class="font-mono-num text-xs font-semibold text-[#A44A28]">{{ $pillar['num'] }}</span>
-                                        <span data-matrix-tag class="font-mono-num rounded-[2px] border border-[#263822]/20 bg-[#263822]/[0.07] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#263822]">
+                                        <span data-matrix-tag class="font-mono-num rounded-xs border border-[#263822]/20 bg-[#263822]/[0.07] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#263822]">
                                             {{ $pillar['tag'] }}
                                         </span>
                                     </div>
@@ -352,7 +352,7 @@
                         class="h-full w-full object-cover opacity-20"
                     >
                 </div>
-                <div class="absolute inset-0 bg-gradient-to-r from-[#192315]/96 via-[#192315]/86 to-[#192315]/92"></div>
+                <div class="absolute inset-0 bg-linear-to-r from-[#192315]/96 via-[#192315]/86 to-[#192315]/92"></div>
             </div>
 
             <div class="relative z-10 mx-auto grid max-w-7xl items-center gap-10 px-5 py-16 sm:px-8 lg:grid-cols-[1.2fr_.8fr] lg:py-20">
@@ -425,23 +425,23 @@
 
             @if($products->isNotEmpty())
                 {{-- Skeleton loader mostrado brevemente al filtrar categorías --}}
-                <div data-catalog-skeleton class="mt-10 hidden grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-hidden="true">
+                <div data-catalog-skeleton class="mt-10 hidden gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-hidden="true">
                     @for($s = 0; $s < 4; $s++)
-                        <div class="flex flex-col justify-between rounded-[2px] border border-[#192315]/14 bg-[#FAF7EF] p-6">
+                        <div class="flex flex-col justify-between rounded-xs border border-[#192315]/14 bg-[#FAF7EF] p-6">
                             <div>
                                 <div class="flex items-center justify-between border-b border-[#192315]/10 pb-3">
-                                    <span class="editorial-skeleton-bar h-3 w-7 rounded-[2px]"></span>
-                                    <span class="editorial-skeleton-bar h-3 w-16 rounded-[2px]"></span>
+                                    <span class="editorial-skeleton-bar h-3 w-7 rounded-xs"></span>
+                                    <span class="editorial-skeleton-bar h-3 w-16 rounded-xs"></span>
                                 </div>
-                                <div class="editorial-skeleton-bar mt-5 h-2.5 w-20 rounded-[2px]"></div>
-                                <div class="editorial-skeleton-bar mt-2.5 h-6 w-4/5 rounded-[2px]"></div>
+                                <div class="editorial-skeleton-bar mt-5 h-2.5 w-20 rounded-xs"></div>
+                                <div class="editorial-skeleton-bar mt-2.5 h-6 w-4/5 rounded-xs"></div>
                             </div>
                             <div class="mt-8 flex items-end justify-between border-t border-[#192315]/10 pt-4">
                                 <div class="space-y-1.5">
-                                    <div class="editorial-skeleton-bar h-5 w-16 rounded-[2px]"></div>
-                                    <div class="editorial-skeleton-bar h-2.5 w-12 rounded-[2px]"></div>
+                                    <div class="editorial-skeleton-bar h-5 w-16 rounded-xs"></div>
+                                    <div class="editorial-skeleton-bar h-2.5 w-12 rounded-xs"></div>
                                 </div>
-                                <div class="editorial-skeleton-bar h-9 w-20 rounded-[2px]"></div>
+                                <div class="editorial-skeleton-bar h-9 w-20 rounded-xs"></div>
                             </div>
                         </div>
                     @endfor
@@ -454,7 +454,7 @@
                         @endphp
                         <article data-reveal data-product-card data-category="{{ $product->category }}"
                                  style="--stagger: {{ $loop->index % 4 }}"
-                                 class="group flex flex-col justify-between rounded-[2px] border border-[#192315]/16 bg-[#FAF7EF] p-6 transition-colors duration-200 hover:border-[#192315]/40 hover:bg-white">
+                                 class="group flex flex-col justify-between rounded-xs border border-[#192315]/16 bg-[#FAF7EF] p-6 transition-colors duration-200 hover:border-[#192315]/40 hover:bg-white">
                             <div>
                                 <div class="flex items-center justify-between gap-3 border-b border-[#192315]/10 pb-3">
                                     <span class="font-mono-num text-xs font-semibold text-[#595548]">
@@ -475,7 +475,7 @@
                                     <p class="mt-0.5 text-[11px] text-[#595548]">por {{ $product->unit }}</p>
                                 </div>
                                 <button type="button" data-inquire-product="{{ $product->name }}"
-                                    class="inline-flex min-h-[38px] items-center gap-1.5 rounded-[2px] border border-[#192315] bg-transparent px-3.5 py-1.5 text-xs font-semibold text-[#192315] transition-colors hover:bg-[#192315] hover:text-[#F4EFE4]">
+                                    class="inline-flex min-h-9.5 items-center gap-1.5 rounded-xs border border-[#192315] bg-transparent px-3.5 py-1.5 text-xs font-semibold text-[#192315] transition-colors hover:bg-[#192315] hover:text-[#F4EFE4]">
                                     <span>Pedir</span>
                                     <x-icon name="arrow-up-right" class="size-3.5" />
                                 </button>
@@ -625,7 +625,7 @@
                         <textarea class="editorial-field mt-1.5 min-h-28 resize-y" name="message" maxlength="2000" placeholder="Cuéntanos qué productos buscas o tu consulta…" required>{{ old('message') }}</textarea>
                     </label>
                     @if($errors->any())
-                        <p role="alert" class="rounded-[2px] border border-[#A44A28]/40 bg-[#A44A28]/10 px-3.5 py-2.5 text-xs font-semibold text-[#7A3217]">{{ $errors->first() }}</p>
+                        <p role="alert" class="rounded-xs border border-[#A44A28]/40 bg-[#A44A28]/10 px-3.5 py-2.5 text-xs font-semibold text-[#7A3217]">{{ $errors->first() }}</p>
                     @endif
                     <button type="submit" data-contact-submit class="editorial-btn-primary mt-1 w-full sm:w-fit disabled:cursor-not-allowed disabled:opacity-75">
                         <span data-submit-label>{{ $sections['contact']->cta_label ?: 'Enviar consulta' }}</span>
@@ -653,7 +653,7 @@
     <div aria-label="Cinta interactiva Bodega Los Olivos"
          data-ribbon-type
          data-ribbon-phrases='@json($ribbonPhrases)'
-         class="pointer-events-none relative z-30 -mb-[72px] w-full overflow-x-clip pt-3 sm:-mb-[92px] sm:pt-4 lg:-mb-[105px]">
+         class="pointer-events-none relative z-30 -mb-18 w-full overflow-x-clip pt-3 sm:-mb-23 sm:pt-4 lg:-mb-26.25">
         <div class="mx-auto flex max-w-7xl items-center justify-between px-5 pb-1 sm:px-8">
             <span data-ribbon-hint class="font-mono-num text-[10px] font-semibold uppercase tracking-[0.2em] text-[#7A351B]">
                 Toca o arrastra la cinta
@@ -667,10 +667,10 @@
              role="button"
              tabindex="0"
              aria-label="Cinta 3D interactiva: haz clic o arrastra para mover y cambiar mensaje"
-             class="pointer-events-auto relative h-[144px] w-full cursor-grab touch-pan-y select-none active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A44A28]/50 sm:h-[184px] lg:h-[210px]">
+             class="pointer-events-auto relative h-36 w-full cursor-grab touch-pan-y select-none active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A44A28]/50 sm:h-46 lg:h-52.5">
             {{-- Skeleton shimmer hasta montar WebGL --}}
             <div data-ribbon-skeleton class="pointer-events-none absolute inset-x-0 top-1/2 mx-auto flex max-w-4xl -translate-y-1/2 items-center gap-3 px-6">
-                <span class="editorial-skeleton-bar h-6 flex-1 rounded-[2px]"></span>
+                <span class="editorial-skeleton-bar h-6 flex-1 rounded-xs"></span>
             </div>
         </div>
 
