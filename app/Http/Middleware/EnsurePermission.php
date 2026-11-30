@@ -16,27 +16,34 @@ class EnsurePermission
     {
         $user = $request->user();
         if (! $user) {
-            return redirect()->route('login');
-        }
-
-        $freshUser = $user->newQuery()->with('role')->find($user->getKey());
-        if (! $freshUser) {
-            Auth::logout();
-            if ($request->hasSession()) {
-                $request->session()->invalidate();
-                $request->session()->regenerateToken();
-            }
-
             if ($request->expectsJson()) {
-                return response()->json(['message' => 'Tu sesión ya no es válida.'], 403);
+                return response()->json(['message' => 'Debes iniciar sesión para acceder a este recurso.'], 401);
             }
 
-            return redirect()->route('login');
+            return redirect()->guest(route('login'));
         }
 
-        $user->setRawAttributes($freshUser->getAttributes(), true);
-        $user->setRelation('role', $freshUser->role);
-        $user->flushPermissionCache();
+        if ($request->attributes->get('_rbac_verified_user_id') !== $user->getKey()) {
+            $freshUser = $user->newQuery()->with(['role.permissions:id,key'])->find($user->getKey());
+            if (! $freshUser) {
+                Auth::logout();
+                if ($request->hasSession()) {
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                }
+
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => 'Tu sesión ya no es válida.'], 403);
+                }
+
+                return redirect()->route('login');
+            }
+
+            $user->flushPermissionCache();
+            $user->setRawAttributes($freshUser->getAttributes(), true);
+            $user->setRelation('role', $freshUser->role);
+            $request->attributes->set('_rbac_verified_user_id', $user->getKey());
+        }
 
         if (! $user->isActive()) {
             Auth::logout();

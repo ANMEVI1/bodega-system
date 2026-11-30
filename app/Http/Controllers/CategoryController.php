@@ -28,10 +28,14 @@ class CategoryController extends Controller
             ->paginate(15)
             ->withQueryString();
 
+        $catKpis = Category::query()
+            ->selectRaw('COUNT(*) as total_categories, COALESCE(SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END), 0) as active_count')
+            ->first();
+
         return view('admin.categories.index', [
             'categories' => $categories,
-            'totalCategories' => Category::count(),
-            'activeCount' => Category::where('active', true)->count(),
+            'totalCategories' => (int) ($catKpis->total_categories ?? 0),
+            'activeCount' => (int) ($catKpis->active_count ?? 0),
         ]);
     }
 

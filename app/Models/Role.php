@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -46,6 +47,7 @@ class Role extends Model
                 'products.view',
                 'sales.view',
                 'sales.create',
+                'pos.use',
                 'contacts.view',
                 'contacts.manage',
             ],
@@ -145,7 +147,22 @@ class Role extends Model
      */
     public static function syncSystemCatalog(): void
     {
+        $fingerprint = md5(json_encode(array_keys(Permission::CATALOG)).'|'.json_encode(array_keys(self::SYSTEM_ROLES)));
+        $cacheKey = 'rbac:catalog_synced_v1';
+
+        if (Cache::get($cacheKey) === $fingerprint) {
+            return;
+        }
+
         if (! Schema::hasTable('permissions') || ! Schema::hasTable('roles') || ! Schema::hasTable('permission_role')) {
+            return;
+        }
+
+        $existingPermsCount = Permission::query()->whereIn('key', array_keys(Permission::CATALOG))->count();
+        $existingRolesCount = self::query()->whereIn('slug', array_keys(self::SYSTEM_ROLES))->count();
+        if ($existingPermsCount === count(Permission::CATALOG) && $existingRolesCount === count(self::SYSTEM_ROLES)) {
+            Cache::put($cacheKey, $fingerprint, now()->addMinutes(10));
+
             return;
         }
 
@@ -182,8 +199,12 @@ class Role extends Model
                     : collect($config['permissions'])->map(fn (string $k) => $permissionIdsByKey[$k] ?? null)->filter()->all();
 
                 $role->permissions()->sync($targetIds);
+            } elseif ($slug === 'cajero' && isset($permissionIdsByKey['pos.use'])) {
+                $role->permissions()->syncWithoutDetaching([$permissionIdsByKey['pos.use']]);
             }
         }
+
+        Cache::put($cacheKey, $fingerprint, now()->addMinutes(10));
     }
 
     public static function ensureDefaultAdminId(): ?int

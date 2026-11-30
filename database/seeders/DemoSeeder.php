@@ -38,7 +38,14 @@ class DemoSeeder extends Seeder
             ['sku' => 'PAN-002', 'name' => 'Miel de Oxapampa Pura 500 g', 'category' => 'Desayunos', 'unit' => 'frasco', 'cost' => 16.00, 'unit_expense' => 0.80, 'selling_price' => 24.00, 'stock' => 9, 'low_stock_at' => 3, 'active' => true, 'is_public' => true],
             ['sku' => 'SNK-001', 'name' => 'Galletas Integrales Avena y Miel', 'category' => 'Snacks y Golosinas', 'unit' => 'paquete', 'cost' => 3.80, 'unit_expense' => 0.20, 'selling_price' => 6.20, 'stock' => 22, 'low_stock_at' => 5, 'active' => true, 'is_public' => true],
             ['sku' => 'LIM-001', 'name' => 'Detergente Líquido Marsella 2 L', 'category' => 'Limpieza', 'unit' => 'botella', 'cost' => 15.50, 'unit_expense' => 0.50, 'selling_price' => 22.00, 'stock' => 14, 'low_stock_at' => 4, 'active' => true, 'is_public' => true],
-        ])->map(fn (array $item) => Product::query()->firstOrCreate(['sku' => $item['sku']], $item));
+        ])->map(function (array $item): Product {
+            $imagePath = 'images/products/'.strtolower($item['sku']).'.jpg';
+
+            return Product::query()->firstOrCreate(
+                ['sku' => $item['sku']],
+                $item + ['image_path' => $imagePath]
+            );
+        });
 
         $this->call(CategorySeeder::class);
 

@@ -8,12 +8,15 @@
     <title>@yield('title', 'Bodega Los Olivos · Cerca de ti')</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preload" as="image" href="{{ asset('images/bodega-peru.jpg') }}" fetchpriority="high">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
     <script>document.documentElement.classList.add('js-cinema');</script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="site-editorial relative min-h-screen antialiased">
-    {{-- Preloader editorial inicial (Círculo giratorio + barra de progreso, solo web pública) --}}
+    {{-- Preloader editorial inicial (Círculo giratorio + barra de progreso, solo web pública fuera del visor del editor) --}}
+    @if(! ($isPreview ?? false))
     <div id="site-preloader"
          data-site-preloader
          role="status"
@@ -46,6 +49,7 @@
             document.getElementById('site-preloader')?.classList.add('is-done');
         }
     </script>
+    @endif
 
     {{-- Fondo editorial cálido con retícula sutil --}}
     <div class="site-backdrop-layer pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
@@ -61,6 +65,13 @@
     @endphp
 
     {{-- Cabecera editorial --}}
+    @php
+        $siteUser = auth()->user();
+        $canAccessPos = $siteUser?->hasAnyPermission(['pos.use', 'sales.create']) ?? false;
+        $panelEntryUrl = $siteUser
+            ? route($siteUser->firstAllowedAdminRoute())
+            : route('login', ['panel' => 1]);
+    @endphp
     <header class="sticky top-0 z-40 border-b border-[#192315]/12 bg-[#F4EFE4]/92 backdrop-blur-md">
         <nav class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5 sm:px-8" aria-label="Navegación principal">
             <a href="{{ route('home') }}" class="group inline-flex items-center gap-3 text-[#192315] transition-opacity hover:opacity-85">
@@ -78,21 +89,24 @@
                 <a href="#productos" class="py-1 transition-colors hover:text-[#192315]">Catálogo</a>
                 <a href="#preguntas" class="py-1 transition-colors hover:text-[#192315]">Preguntas</a>
                 <a href="#contacto" class="py-1 transition-colors hover:text-[#192315]">Contacto</a>
-                <a href="{{ route('site.pos') }}" class="py-1 font-bold text-[#A44A28] transition-colors hover:text-[#192315]">Punto de Venta</a>
+                @if($canAccessPos)
+                    <a href="{{ route('site.pos') }}" class="py-1 font-bold text-[#A44A28] transition-colors hover:text-[#192315]">Punto de Venta</a>
+                @endif
             </div>
 
             <div class="flex items-center gap-2.5">
-                <a href="{{ route('login') }}" class="inline-flex min-h-9.5 items-center gap-1.5 rounded-xs border border-[#192315]/22 bg-[#FAF7EF] px-3 py-1.5 text-xs font-semibold text-[#192315] transition-colors hover:border-[#192315] hover:bg-white">
+                <a href="{{ $panelEntryUrl }}" class="inline-flex min-h-9.5 items-center gap-1.5 rounded-xs border border-[#192315]/22 bg-[#FAF7EF] px-3 py-1.5 text-xs font-semibold text-[#192315] transition-colors hover:border-[#192315] hover:bg-white">
                     <x-icon name="shield" class="size-3.5 text-[#A44A28]" />
                     <span class="hidden sm:inline">Panel Admin</span>
                     <span class="sm:hidden">Admin</span>
                 </a>
 
                 <a href="{{ $headerWhatsapp ? 'https://wa.me/'.$headerWhatsapp : '#contacto' }}"
+                   data-live-header-wa
                    @if($headerWhatsapp) target="_blank" rel="noopener" @endif
                    class="inline-flex min-h-9.5 items-center gap-1.5 rounded-xs bg-[#192315] px-3.5 py-1.5 text-xs font-semibold text-[#F4EFE4] transition-colors hover:bg-[#263822]">
                     <x-icon name="whatsapp" class="size-3.5 text-[#EAE3D2]" />
-                    <span class="hidden sm:inline">WhatsApp</span>
+                    <span data-live-header-wa-label class="hidden sm:inline">{{ $headerWhatsapp ? 'WhatsApp' : 'Contacto' }}</span>
                     <x-icon name="arrow-up-right" class="size-3.5 text-[#D8B49A]" />
                 </a>
             </div>
@@ -102,7 +116,9 @@
             <a href="#productos" class="shrink-0 transition-colors hover:text-[#192315]">Catálogo</a>
             <a href="#preguntas" class="shrink-0 transition-colors hover:text-[#192315]">Preguntas</a>
             <a href="#contacto" class="shrink-0 transition-colors hover:text-[#192315]">Contacto</a>
-            <a href="{{ route('site.pos') }}" class="shrink-0 font-bold text-[#A44A28] transition-colors hover:text-[#192315]">Punto de Venta</a>
+            @if($canAccessPos)
+                <a href="{{ route('site.pos') }}" class="shrink-0 font-bold text-[#A44A28] transition-colors hover:text-[#192315]">Punto de Venta</a>
+            @endif
         </div>
     </header>
 
@@ -147,7 +163,9 @@
                     <li><a href="#productos" class="transition-colors hover:text-white">Catálogo disponible</a></li>
                     <li><a href="#preguntas" class="transition-colors hover:text-white">Preguntas frecuentes</a></li>
                     <li><a href="#contacto" class="transition-colors hover:text-white">Contacto</a></li>
-                    <li><a href="{{ route('site.pos') }}" class="transition-colors hover:text-white">Punto de Venta</a></li>
+                    @if($canAccessPos)
+                        <li><a href="{{ route('site.pos') }}" class="transition-colors hover:text-white">Punto de Venta</a></li>
+                    @endif
                 </ul>
             </div>
 
@@ -155,7 +173,7 @@
                 <p class="font-semibold uppercase tracking-[0.18em] text-[#D8B49A]">Gestión interna</p>
                 <p class="mt-4 leading-6 text-[#C7C5B8]">Control de inventario, ventas, clientes, proveedores y editor web en tiempo real.</p>
                 <div class="mt-5">
-                    <a href="{{ route('login') }}" class="inline-flex min-h-9.5 items-center gap-2 rounded-xs border border-[#F4EFE4]/25 bg-[#F4EFE4]/10 px-4 py-2 text-xs font-semibold text-[#F4EFE4] transition-colors hover:bg-[#F4EFE4] hover:text-[#192315]">
+                    <a href="{{ $panelEntryUrl }}" class="inline-flex min-h-9.5 items-center gap-2 rounded-xs border border-[#F4EFE4]/25 bg-[#F4EFE4]/10 px-4 py-2 text-xs font-semibold text-[#F4EFE4] transition-colors hover:bg-[#F4EFE4] hover:text-[#192315]">
                         <x-icon name="shield" class="size-3.5" />
                         Acceso administrador
                     </a>
@@ -169,10 +187,12 @@
         </div>
     </footer>
 
-    <x-public-chatbot
-        :sections="$sections ?? collect()"
-        :products="$products ?? collect()"
-        :categories="$categories ?? collect()"
-    />
+    @if(! ($isPreview ?? false))
+        <x-public-chatbot
+            :sections="$sections ?? collect()"
+            :products="$products ?? collect()"
+            :categories="$categories ?? collect()"
+        />
+    @endif
 </body>
 </html>

@@ -1,3 +1,7 @@
+param(
+    [switch]$ResetFromSql
+)
+
 $ErrorActionPreference = 'Stop'
 
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -63,17 +67,35 @@ $phpExecutable = Join-Path $phpPath 'php.exe'
 $phpIni = Join-Path $phpPath 'php.ini'
 
 if (-not (Test-Path $phpIni)) {
+    $tmpDir = Join-Path $projectRoot 'storage\framework\tmp'
+    New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
     @"
 extension_dir="$phpPath\ext"
 extension=curl
 extension=fileinfo
 extension=mbstring
+extension=mysqli
 extension=openssl
+extension=pdo_mysql
 extension=pdo_sqlite
 extension=sqlite3
 extension=zip
+zend_extension=opcache
+opcache.enable=1
+opcache.enable_cli=1
+opcache.memory_consumption=128
+opcache.interned_strings_buffer=16
+opcache.max_accelerated_files=16229
+opcache.validate_timestamps=1
+opcache.revalidate_freq=2
+realpath_cache_size=4096K
+realpath_cache_ttl=600
 date.timezone=America/Lima
 memory_limit=512M
+sys_temp_dir="$tmpDir"
+upload_tmp_dir="$tmpDir"
+upload_max_filesize=20M
+post_max_size=24M
 "@ | Set-Content -LiteralPath $phpIni -Encoding ASCII
 }
 
@@ -81,7 +103,7 @@ $phpModules = & $phpExecutable -c $phpIni -m
 if ($LASTEXITCODE -ne 0) {
     throw 'No se pudo iniciar el PHP portátil. Revisa los requisitos del runtime de Visual C++.'
 }
-foreach ($extension in @('curl', 'fileinfo', 'mbstring', 'openssl', 'PDO', 'pdo_sqlite', 'sqlite3', 'zip')) {
+foreach ($extension in @('curl', 'fileinfo', 'mbstring', 'mysqli', 'openssl', 'PDO', 'pdo_mysql', 'pdo_sqlite', 'zip')) {
     if ($phpModules -notcontains $extension) {
         throw "Falta la extensión PHP requerida: $extension"
     }
@@ -95,40 +117,12 @@ if (-not (Test-Path $composerPath)) {
         -UseBasicParsing
 }
 
-$isolatedEnvPath = Join-Path $projectRoot '.env.isolated'
-if (-not (Test-Path $isolatedEnvPath)) {
-    @'
-APP_NAME="NEXO Bodega"
-APP_ENV=isolated
-APP_KEY=
-APP_DEBUG=true
-APP_URL=http://127.0.0.1:8000
-APP_LOCALE=es
-APP_FALLBACK_LOCALE=en
-APP_FAKER_LOCALE=es_PE
-BCRYPT_ROUNDS=12
-LOG_CHANNEL=stack
-LOG_STACK=single
-LOG_LEVEL=debug
-DB_CONNECTION=sqlite
-DB_DATABASE=database/database-isolated.sqlite
-SESSION_DRIVER=file
-SESSION_LIFETIME=120
-CACHE_STORE=file
-QUEUE_CONNECTION=sync
-MAIL_MAILER=log
-'@ | Set-Content -LiteralPath $isolatedEnvPath -Encoding ASCII
-}
-
-$isolatedDbPath = Join-Path $projectRoot 'database\database-isolated.sqlite'
-if (-not (Test-Path $isolatedDbPath)) {
-    New-Item -ItemType File -Path $isolatedDbPath -Force | Out-Null
+$envPath = Join-Path $projectRoot '.env'
+if (-not (Test-Path $envPath)) {
+    Copy-Item (Join-Path $projectRoot '.env.example') $envPath
 }
 
 Set-Location $projectRoot
-$env:APP_ENV = 'isolated'
-$env:DB_CONNECTION = 'sqlite'
-$env:DB_DATABASE = $isolatedDbPath
 
 if (-not (Test-Path (Join-Path $projectRoot 'vendor\autoload.php'))) {
     & $phpExecutable -c $phpIni $composerPath install --no-interaction --prefer-dist
@@ -137,20 +131,20 @@ if (-not (Test-Path (Join-Path $projectRoot 'vendor\autoload.php'))) {
     }
 }
 
-$isolatedEnv = Get-Content -LiteralPath $isolatedEnvPath -Raw
-if ($isolatedEnv -notmatch '(?m)^APP_KEY=base64:\S+') {
+$envContent = Get-Content -LiteralPath $envPath -Raw
+if ($envContent -notmatch '(?m)^APP_KEY=base64:\S+') {
     & $phpExecutable -c $phpIni 'artisan' 'key:generate' '--force'
     if ($LASTEXITCODE -ne 0) {
-        throw 'No se pudo generar la clave para el entorno aislado.'
+        throw 'No se pudo generar APP_KEY en .env.'
     }
-    $isolatedEnv = Get-Content -LiteralPath $isolatedEnvPath -Raw
+    $envContent = Get-Content -LiteralPath $envPath -Raw
 }
 
 $testEnvPath = Join-Path $projectRoot '.env.testing'
 if (-not (Test-Path $testEnvPath)) {
-    $keyMatch = [regex]::Match($isolatedEnv, '(?m)^APP_KEY=(\S+)')
+    $keyMatch = [regex]::Match($envContent, '(?m)^APP_KEY=(\S+)')
     if (-not $keyMatch.Success) {
-        throw 'No se encontró APP_KEY en .env.isolated para configurar las pruebas.'
+        throw 'No se encontró APP_KEY en .env para configurar las pruebas.'
     }
 
     @"
@@ -163,17 +157,30 @@ CACHE_STORE=array
 SESSION_DRIVER=array
 QUEUE_CONNECTION=sync
 MAIL_MAILER=array
+OLLAMA_FALLBACK_LOCAL=false
 "@ | Set-Content -LiteralPath $testEnvPath -Encoding ASCII
 }
 
-& $phpExecutable -c $phpIni 'artisan' 'migrate' '--force' '--seed'
-if ($LASTEXITCODE -ne 0) {
-    throw 'No se pudieron aplicar las migraciones al SQLite aislado.'
+# Verificar/crear base de datos MySQL e importar datos reales si está vacía o se pasó -ResetFromSql
+$bootstrapArgs = @('scripts\bootstrap-db.php')
+if ($ResetFromSql) {
+    $bootstrapArgs += '--reset'
 }
-if (Test-Path (Join-Path $projectRoot 'database\seeders\CategorySeeder.php')) {
-    & $phpExecutable -c $phpIni 'artisan' 'db:seed' '--class=CategorySeeder' '--force'
+$dbInitOut = & $phpExecutable -c $phpIni @bootstrapArgs
+if ($LASTEXITCODE -ne 0) {
+    throw 'Error preparando la base de datos MySQL.'
+}
+Write-Host "Estado DB: $dbInitOut"
+
+& $phpExecutable -c $phpIni 'artisan' 'migrate' '--force'
+if ($LASTEXITCODE -ne 0) {
+    throw 'No se pudieron aplicar las migraciones pendientes en MySQL.'
+}
+
+if ($dbInitOut -match 'DB_ALREADY_INITIALIZED') {
+    & $phpExecutable -c $phpIni 'artisan' 'db:seed' '--force'
     if ($LASTEXITCODE -ne 0) {
-        throw 'No se pudieron sembrar las categorías iniciales en el SQLite aislado.'
+        throw 'No se pudieron verificar los seeders base.'
     }
 }
 
@@ -191,4 +198,8 @@ if ($LASTEXITCODE -ne 0) {
     throw 'No se pudieron compilar los recursos del frontend.'
 }
 
-Write-Host 'Entorno local aislado listo. Inícialo con .\scripts\start-isolated.ps1'
+& $phpExecutable -c $phpIni 'artisan' 'route:cache'
+& $phpExecutable -c $phpIni 'artisan' 'event:cache'
+& $phpExecutable -c $phpIni 'artisan' 'view:cache'
+
+Write-Host 'Entorno local listo con datos reales. Inícialo con .\scripts\start-isolated.ps1'

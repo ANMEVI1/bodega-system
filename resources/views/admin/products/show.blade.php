@@ -9,6 +9,14 @@
                 <a href="{{ route('admin.products.index') }}" class="btn-subtle size-9 p-0 inline-flex items-center justify-center rounded-xl" title="Volver a productos">
                     <x-icon name="arrow-left" class="size-4" />
                 </a>
+                <img
+                    src="{{ $product->image_url }}"
+                    alt="{{ $product->name }}"
+                    width="56"
+                    height="56"
+                    decoding="async"
+                    class="size-14 shrink-0 rounded-2xl border border-white/10 bg-[#F4EFE4] object-cover shadow-sm"
+                >
                 <div>
                     <div class="flex items-center gap-2.5">
                         <h1 class="text-2xl font-extrabold tracking-tight text-white">{{ $product->name }}</h1>

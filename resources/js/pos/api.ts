@@ -1,6 +1,7 @@
 import type {
   Cliente,
   PosAiCartResponse,
+  PosAiStatus,
   PosCatalogoData,
   PosCheckoutPayload,
   PosCheckoutResponse,
@@ -31,7 +32,7 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
     headers.set("X-CSRF-TOKEN", csrfToken);
   }
 
-  if (init.body && !headers.has("Content-Type")) {
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -49,6 +50,11 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
     } catch {
       json = null;
     }
+  }
+
+  if (response.status === 401 && typeof window !== "undefined") {
+    window.location.href = "/login";
+    throw new Error("Tu sesión expiró. Inicia sesión nuevamente.");
   }
 
   if (!response.ok) {
@@ -86,10 +92,42 @@ export const posApi = {
     return requestJson<Cliente[]>("/api/pos/clientes");
   },
 
+  async getAiStatus(): Promise<PosAiStatus> {
+    const response = await fetch("/api/pos/ai-status", {
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+      },
+    });
+    const text = await response.text();
+    const json = text ? (JSON.parse(text) as { data?: PosAiStatus }) : null;
+    if (!json?.data) {
+      throw new Error("No se pudo verificar el estado de Ollama");
+    }
+    return json.data;
+  },
+
   aiCart(mensaje: string): Promise<PosAiCartResponse> {
     return requestJson<PosAiCartResponse>("/api/pos/ai-cart", {
       method: "POST",
       body: JSON.stringify({ mensaje }),
+    });
+  },
+
+  async transcribeAudio(wavBlob: Blob): Promise<{ text: string; confidence: number; engine: string }> {
+    const buffer = await wavBlob.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    const audioBase64 = btoa(binary);
+
+    return requestJson<{ text: string; confidence: number; engine: string }>("/api/pos/stt", {
+      method: "POST",
+      body: JSON.stringify({ audioBase64 }),
     });
   },
 

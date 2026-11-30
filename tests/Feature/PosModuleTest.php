@@ -6,15 +6,106 @@ use App\Models\Category;
 use App\Models\Client;
 use App\Models\PosSale;
 use App\Models\Product;
+use App\Models\Role;
 use App\Models\Sale;
+use App\Models\User;
+use App\Services\LocalSpeechService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class PosModuleTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->actingAs(User::factory()->create(['name' => 'Admin POS']));
+    }
+
+    public function test_home_hides_pos_for_guests_and_panel_login_opens_admin_with_direct_pos_access(): void
+    {
+        Auth::logout();
+        $this->withoutVite();
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertDontSee(route('site.pos'), false)
+            ->assertDontSee('Punto de Venta')
+            ->assertSee(route('login', ['panel' => 1]), false);
+
+        // Hitting POS while logged out sets intended URL to /punto-de-venta
+        $this->get(route('site.pos'))->assertRedirect(route('login'));
+
+        // Choosing direct Panel Admin login clears stale POS intended redirect
+        $admin = User::factory()->create([
+            'email' => 'panel.direct@bodega.pe',
+            'password' => 'SecretPass123!',
+        ]);
+
+        $this->get(route('login', ['panel' => 1]))->assertOk();
+        $this->post(route('login.store'), [
+            'email' => 'panel.direct@bodega.pe',
+            'password' => 'SecretPass123!',
+        ])->assertRedirect(route('admin.dashboard'));
+
+        $this->actingAs($admin);
+        $this->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee(route('site.pos'), false)
+            ->assertSee('Abrir Punto de Venta');
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee(route('site.pos'), false)
+            ->assertSee('Punto de Venta');
+
+        $almacenero = User::factory()->withRole('almacenero')->create();
+        $this->actingAs($almacenero);
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertDontSee(route('site.pos'), false);
+    }
+
+    public function test_pos_routes_require_authentication_and_authorized_role(): void
+    {
+        Auth::logout();
+        $this->withoutVite();
+
+        // Guest users are redirected to /login on web POS routes and receive 401 on POS JSON APIs
+        $this->get(route('site.pos'))->assertRedirect(route('login'));
+        $this->get('/pos')->assertRedirect(route('login'));
+        $this->getJson('/api/pos/catalogo')->assertStatus(401);
+        $this->getJson('/api/pos/clientes')->assertStatus(401);
+        $this->getJson('/api/pos/ai-status')->assertStatus(401);
+        $this->postJson('/api/pos/ai-cart', ['mensaje' => '1 arroz'])->assertStatus(401);
+        $this->postJson('/api/pos/checkout', ['items' => []])->assertStatus(401);
+
+        Role::syncSystemCatalog();
+
+        // Roles without pos.use or sales.create (e.g. almacenero, consulta) receive 403 Forbidden
+        $almacenero = User::factory()->withRole('almacenero')->create(['name' => 'Operador Almacén']);
+        $this->actingAs($almacenero);
+        $this->get(route('site.pos'))->assertForbidden();
+        $this->getJson('/api/pos/catalogo')->assertForbidden();
+        $this->getJson('/api/pos/clientes')->assertForbidden();
+        $this->postJson('/api/pos/ai-cart', ['mensaje' => '1 arroz'])->assertForbidden();
+        $this->postJson('/api/pos/checkout', ['items' => []])->assertForbidden();
+
+        // Cajero role has pos.use & sales.create and can access POS
+        $cajero = User::factory()->withRole('cajero')->create(['name' => 'Valeria Caja']);
+        $this->actingAs($cajero);
+        $this->get(route('site.pos'))
+            ->assertOk()
+            ->assertSee('data-operator-name="Valeria Caja"', false);
+        $this->getJson('/api/pos/catalogo')->assertOk();
+        $this->getJson('/api/pos/clientes')->assertOk();
+    }
 
     public function test_pos_page_renders_root_and_home_includes_pos_link(): void
     {
@@ -483,5 +574,221 @@ class PosModuleTest extends TestCase
         $product->refresh();
         $this->assertEquals(10.0, (float) $product->stock);
         $this->assertSame(0, PosSale::query()->count());
+    }
+
+    public function test_ollama_uses_qwen25_3b_optimized_options_and_ai_status_endpoint(): void
+    {
+        $product = Product::query()->create([
+            'name' => 'Azúcar Rubia 1kg',
+            'category' => 'Abarrotes',
+            'unit' => 'bolsa',
+            'cost' => 3.00,
+            'unit_expense' => 0,
+            'selling_price' => 4.20,
+            'stock' => 20,
+            'low_stock_at' => 4,
+            'active' => true,
+        ]);
+
+        Http::fake([
+            'http://127.0.0.1:11434/api/tags' => Http::response([
+                'models' => [
+                    ['name' => 'qwen2.5:3b'],
+                ],
+            ], 200),
+            'http://127.0.0.1:11434/api/chat' => Http::response([
+                'message' => [
+                    'content' => json_encode([
+                        'items' => [
+                            ['productoId' => $product->id, 'nombre' => 'Azúcar Rubia 1kg', 'cantidad' => 1],
+                        ],
+                        'noEncontrados' => [],
+                        'metodoPago' => 'EFECTIVO',
+                        'advertencias' => [],
+                        'mensaje' => 'Agregado.',
+                    ], JSON_THROW_ON_ERROR),
+                ],
+                'prompt_eval_count' => 60,
+                'eval_count' => 20,
+            ], 200),
+        ]);
+
+        $this->getJson('/api/pos/ai-status')
+            ->assertOk()
+            ->assertJsonPath('data.ok', true)
+            ->assertJsonPath('data.model', 'qwen2.5:3b')
+            ->assertJsonPath('data.modelAvailable', true);
+
+        $this->postJson('/api/pos/ai-cart', ['mensaje' => '1 azucar rubia'])
+            ->assertOk();
+
+        Http::assertSent(function ($request): bool {
+            if ($request->url() !== 'http://127.0.0.1:11434/api/chat') {
+                return false;
+            }
+
+            $body = $request->data();
+
+            return ($body['model'] ?? null) === 'qwen2.5:3b'
+                && ($body['options']['num_ctx'] ?? null) === 2048
+                && ($body['options']['num_predict'] ?? null) === 512
+                && (float) ($body['options']['temperature'] ?? -1) === 0.05;
+        });
+    }
+
+    public function test_ai_cart_and_status_report_missing_qwen_model_cleanly(): void
+    {
+        Product::query()->create([
+            'name' => 'Sal de Mesa 1kg',
+            'category' => 'Abarrotes',
+            'unit' => 'bolsa',
+            'cost' => 1.00,
+            'unit_expense' => 0,
+            'selling_price' => 2.00,
+            'stock' => 10,
+            'low_stock_at' => 2,
+            'active' => true,
+        ]);
+
+        Http::fake([
+            'http://127.0.0.1:11434/api/tags' => Http::response([
+                'models' => [
+                    ['name' => 'qwen2.5:14b'],
+                ],
+            ], 200),
+            'http://127.0.0.1:11434/api/chat' => Http::response([
+                'error' => "model 'qwen2.5:3b' not found",
+            ], 404),
+        ]);
+
+        $this->getJson('/api/pos/ai-status')
+            ->assertStatus(503)
+            ->assertJsonPath('data.status', 'model_missing')
+            ->assertJsonPath('data.modelAvailable', false);
+
+        $this->postJson('/api/pos/ai-cart', ['mensaje' => '1 sal'])
+            ->assertStatus(503)
+            ->assertJsonPath('error.code', 'IA_MODELO_NO_DISPONIBLE');
+    }
+
+    public function test_stt_endpoint_transcribes_valid_wav_and_rejects_invalid_audio(): void
+    {
+        $invalidFile = UploadedFile::fake()->createWithContent('bad.wav', 'not-a-riff-wave');
+        $this->post('/api/pos/stt', ['audio' => $invalidFile], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'STT_ERROR');
+
+        $this->mock(LocalSpeechService::class, function ($mock): void {
+            $mock->shouldReceive('transcribeWavBytes')
+                ->twice()
+                ->andReturn([
+                    'text' => 'dame dos arroz extra costeño y un aceite',
+                    'confidence' => 0.88,
+                    'engine' => 'windows-sapi',
+                ]);
+        });
+
+        $header = "RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\x3e\x00\x00\x00\x7d\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00";
+        $wavFile = UploadedFile::fake()->createWithContent('voz.wav', $header);
+
+        $this->post('/api/pos/stt', ['audio' => $wavFile], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.text', 'dame dos arroz extra costeño y un aceite')
+            ->assertJsonPath('data.engine', 'windows-sapi');
+
+        $this->postJson('/api/pos/stt', ['audioBase64' => base64_encode($header)])
+            ->assertOk()
+            ->assertJsonPath('data.text', 'dame dos arroz extra costeño y un aceite')
+            ->assertJsonPath('data.engine', 'windows-sapi');
+    }
+
+    public function test_ai_cart_uses_local_nlp_fallback_when_enabled_and_ollama_is_offline(): void
+    {
+        config(['services.ollama.fallback_local' => true]);
+
+        $arroz = Product::query()->create([
+            'name' => 'Arroz Extra Costeño 5 kg',
+            'category' => 'Abarrotes',
+            'unit' => 'bolsa',
+            'cost' => 18.00,
+            'unit_expense' => 0,
+            'selling_price' => 23.50,
+            'stock' => 28,
+            'low_stock_at' => 5,
+            'active' => true,
+        ]);
+
+        $azucar = Product::query()->create([
+            'name' => 'Azúcar Rubia Cartavio 1 kg',
+            'category' => 'Abarrotes',
+            'unit' => 'bolsa',
+            'cost' => 3.50,
+            'unit_expense' => 0,
+            'selling_price' => 4.80,
+            'stock' => 42,
+            'low_stock_at' => 8,
+            'active' => true,
+        ]);
+
+        $galleta = Product::query()->create([
+            'name' => 'Galletas Integrales Avena y Miel',
+            'category' => 'Snacks y Golosinas',
+            'unit' => 'paquete',
+            'cost' => 1.80,
+            'unit_expense' => 0,
+            'selling_price' => 3.00,
+            'stock' => 22,
+            'low_stock_at' => 5,
+            'active' => true,
+        ]);
+
+        $cerveza = Product::query()->create([
+            'name' => 'Cerveza Pilsen Callao 630 ml',
+            'category' => 'Bebidas',
+            'unit' => 'botella',
+            'cost' => 5.50,
+            'unit_expense' => 0,
+            'selling_price' => 7.50,
+            'stock' => 24,
+            'low_stock_at' => 6,
+            'active' => true,
+        ]);
+
+        Http::fake(fn () => throw new ConnectionException('Connection refused'));
+
+        $this->getJson('/api/pos/ai-status')
+            ->assertStatus(503)
+            ->assertJsonPath('data.fallbackLocal', true)
+            ->assertJsonPath('data.status', 'unreachable');
+
+        $response = $this->postJson('/api/pos/ai-cart', [
+            'mensaje' => 'dame 2 arroces extra costeño, medio kilo de azúcar rubia y galletas integrales avena y miel con yape',
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('data.modoLocal', true)
+            ->assertJsonPath('data.metodoPagoDetectado', 'YAPE')
+            ->assertJsonPath('data.requiere_confirmacion', true)
+            ->assertJsonCount(3, 'data.items')
+            ->assertJsonPath('data.items.0.productoId', $arroz->id)
+            ->assertJsonPath('data.items.1.productoId', $azucar->id)
+            ->assertJsonPath('data.items.2.productoId', $galleta->id)
+            ->assertJsonPath('data.noEncontrados', []);
+
+        $this->assertEquals(2.0, (float) $response->json('data.items.0.cantidad'));
+        $this->assertEquals(0.5, (float) $response->json('data.items.1.cantidad'));
+        $this->assertEquals(1.0, (float) $response->json('data.items.2.cantidad'));
+        $this->assertEquals(52.40, (float) $response->json('data.subtotalEstimado'));
+
+        $slangResponse = $this->postJson('/api/pos/ai-cart', [
+            'mensaje' => 'ponme dos chelas heladas y 1 producto inexistente pago con plin',
+        ]);
+
+        $slangResponse->assertOk()
+            ->assertJsonPath('data.modoLocal', true)
+            ->assertJsonPath('data.metodoPagoDetectado', 'PLIN')
+            ->assertJsonCount(1, 'data.items')
+            ->assertJsonPath('data.items.0.productoId', $cerveza->id)
+            ->assertJsonPath('data.noEncontrados', ['producto inexistente']);
     }
 }

@@ -8,22 +8,31 @@ use App\Models\PosSale;
 use App\Models\PosSaleItem;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Services\LocalSpeechService;
 use App\Services\PosAiService;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class PosController extends Controller
 {
-    public function show(): View
+    public function show(Request $request): View
     {
+        $user = $request->user();
+        $user?->loadMissing('role');
+
         return view('site.pos', [
             'businessName' => config('app.name', 'Bodega Los Olivos'),
             'currency' => 'PEN',
             'homeUrl' => route('home'),
+            'adminUrl' => $user ? route($user->firstAllowedAdminRoute()) : route('admin.dashboard'),
+            'logoutUrl' => route('admin.logout'),
+            'operatorName' => $user?->name ?? 'Operador',
+            'operatorRole' => $user?->role?->name ?? ($user?->isSuperAdmin() ? 'Super Administrador' : 'Caja'),
         ]);
     }
 
@@ -92,6 +101,62 @@ class PosController extends Controller
                 'page' => 1,
                 'pageSize' => 100,
                 'total' => $total,
+            ],
+        ]);
+    }
+
+    public function aiStatus(PosAiService $ai): JsonResponse
+    {
+        $status = $ai->healthCheck();
+
+        return response()->json(['data' => $status], $status['ok'] ? 200 : 503);
+    }
+
+    public function stt(Request $request, LocalSpeechService $speech): JsonResponse
+    {
+        $data = $request->validate([
+            'audio' => ['required_without:audioBase64', 'nullable', 'file', 'max:5120'],
+            'audioBase64' => ['required_without:audio', 'nullable', 'string', 'max:7500000'],
+        ]);
+
+        if (! empty($data['audioBase64'])) {
+            $rawBase64 = (string) $data['audioBase64'];
+            if (str_contains($rawBase64, ',')) {
+                $rawBase64 = (string) substr($rawBase64, strpos($rawBase64, ',') + 1);
+            }
+            $wavBytes = base64_decode($rawBase64, true);
+            if ($wavBytes === false) {
+                return response()->json([
+                    'error' => [
+                        'code' => 'STT_ERROR',
+                        'message' => 'El audio enviado no tiene formato Base64 válido.',
+                    ],
+                ], 422);
+            }
+        } else {
+            /** @var \Illuminate\Http\UploadedFile $audio */
+            $audio = $data['audio'];
+            $wavBytes = (string) $audio->getContent();
+        }
+
+        $result = $speech->transcribeWavBytes($wavBytes);
+
+        if (isset($result['error']) && $result['error'] !== '') {
+            $status = $result['engine'] === 'unsupported-os' ? 503 : 422;
+
+            return response()->json([
+                'error' => [
+                    'code' => 'STT_ERROR',
+                    'message' => $result['error'],
+                ],
+            ], $status);
+        }
+
+        return response()->json([
+            'data' => [
+                'text' => $result['text'],
+                'confidence' => $result['confidence'],
+                'engine' => $result['engine'],
             ],
         ]);
     }
@@ -271,6 +336,10 @@ class PosController extends Controller
                 'vuelto' => $vuelto,
             ];
         });
+
+        Cache::forget('admin:nav_badges_v1');
+        Cache::forget('site:home_payload_v2');
+        Cache::forget('admin:dashboard_kpis_v2');
 
         /** @var PosSale $posSale */
         $posSale = $resultado['posSale'];

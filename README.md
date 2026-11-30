@@ -1,79 +1,154 @@
-# NEXO Bodega
+# NEXO Bodega · Bodega Los Olivos
 
-Panel administrativo y sitio público para una bodega. Proyecto Laravel 13 independiente; no requiere ni modifica el proyecto móvil.
+Plataforma web integral de gestión comercial, tienda pública con escena 3D interactiva (`Three.js` + Blender `.glb`), catálogo con tarjetas 3D Flip Card y **Punto de Venta (POS)** con dictado por voz e IA local (`Ollama qwen2.5:3b` + respaldo NLP determinístico). Desarrollada con **Laravel 13**, **PHP 8.3+**, **MySQL / MariaDB**, **Tailwind CSS 4**, **Vite 7** y **React 19 + TypeScript**.
 
-## Requisitos
+---
 
-- Laragon con PHP 8.3 o superior y Composer.
-- Node.js 22+ y npm.
-- SQLite para empezar sin configurar MySQL. La base local está en `database/database.sqlite`.
+## 1. Requisitos para correr el proyecto en cualquier PC
 
-El proyecto usa Laravel 13, Laravel Socialite, Vite y Tailwind CSS 4. Conserva el tema oscuro, acentos violeta/fucsia y la tipografía Plus Jakarta Sans del diseño móvil, con navegación y tablas adaptadas a escritorio.
+- **Base de datos MySQL / MariaDB** (elige cualquiera):
+  - **Laragon** (MySQL 8.x) o **XAMPP** (MariaDB 10.4+ / phpMyAdmin) en Windows.
+  - O cualquier servidor MySQL 5.7+/8.x o MariaDB 10.4+ en Windows, Linux o macOS.
+- **Node.js 20+ / npm** (necesario para compilar el frontend Vite).
+- **PHP 8.3+ y Composer 2+** *(en Windows es opcional gracias al modo portátil automático con `scripts/setup-isolated.ps1`, que descarga PHP 8.3 y Composer dentro de `.tools/` sin tocar tu sistema)*.
+- *(Opcional)* **Ollama** local (`http://127.0.0.1:11434`) con el modelo `qwen2.5:3b` para interpretar pedidos en lenguaje natural en caja (si no está encendido, el POS usa automáticamente el respaldo local `PosLocalOrderParser`).
 
-## Instalación en Laragon
+---
 
-1. Inicia Laragon y selecciona PHP 8.3 en **Menu → PHP → Version**. Esta selección aplica a Laragon; no hace falta desinstalar otras versiones.
-2. Abre una terminal en esta carpeta y verifica `php -v` (PHP 8.3+) y `composer --version`.
-3. Si no existen las dependencias, ejecuta `composer install` y `npm install`.
-4. Copia `.env.example` a `.env` solo si aún no tienes `.env`, y luego ejecuta `php artisan key:generate`.
-5. Ejecuta `php artisan migrate --seed` para crear las tablas y el contenido editorial inicial en la base SQLite del proyecto.
-6. Ejecuta `npm run build`.
-7. Ejecuta `php artisan serve` y visita la URL local que muestre Laravel. Para usar un virtual host de Laragon, apúntalo a la carpeta `public` del proyecto.
-8. Entra a `/setup` para crear el primer administrador. El formulario se cierra una vez que existe una cuenta.
+## 2. Cómo levantar el proyecto desde cero en otra PC
 
-La configuración local usa SQLite, sesiones en archivos y el driver de correo `log`; no se conecta a bases de datos externas. No reemplaces una base existente ni ejecutes `migrate:fresh` si ya guardaste información.
+### Opción A — Instalación automática en Windows (1 comando, con PHP portátil)
 
-## Ejecución aislada sin Docker
+Ideal si la PC solo tiene **Laragon** o **XAMPP** (MySQL encendido) y **Node.js**, sin depender de versiones globales de PHP o Composer:
 
-En Windows puedes usar un PHP 8.3 portátil guardado dentro de este proyecto. No modifica el PHP ni la base de datos de XAMPP ni agrega nada al `PATH` global. Requiere PowerShell, acceso a Internet y Node.js/npm.
-
-1. Desde PowerShell en la carpeta del proyecto, ejecuta `.\scripts\setup-isolated.ps1`. Descarga PHP desde `windows.php.net`, Composer desde `getcomposer.org`, instala dependencias locales, crea `.env.isolated` y una base SQLite separada.
-2. Ejecuta `.\scripts\start-isolated.ps1` y visita `http://127.0.0.1:8000`.
-3. Usa `Ctrl+C` para detener el servidor. Los binarios y la configuración aislada se guardan bajo `.tools` y `.env.isolated`, excluidos de Git.
-4. Abre `http://127.0.0.1:8000/setup` para crear el primer administrador.
-
-## Ejecución aislada con Docker (recomendada para conservar XAMPP)
-
-Esta alternativa usa PHP 8.3 dentro de Docker, SQLite en un volumen propio y publica el sitio solo en `http://localhost:8000`. No instala ni cambia PHP, MySQL, Apache o la configuración de XAMPP.
-
-1. Instala e inicia Docker Desktop para Windows.
-2. Desde PowerShell, en la carpeta del proyecto, compila los recursos y levanta Laravel:
-
+1. Inicia **MySQL** desde Laragon o XAMPP.
+2. Abre PowerShell en la raíz del proyecto y ejecuta:
    ```powershell
-   docker compose run --rm assets
-   docker compose up --build
+   .\scripts\setup-isolated.ps1
+   .\scripts\start-isolated.ps1
+   ```
+   ¿Qué hace automáticamente `setup-isolated.ps1`?
+   - Descarga PHP 8.3 portátil y `composer.phar` en `.tools/` si faltan (con OPcache y extensiones MySQL/SQLite/GD/Zip).
+   - Crea `.env` desde `.env.example` y genera `APP_KEY` + `.env.testing`.
+   - Crea la base de datos `bodega_los_olivos` si no existe e importa el snapshot real [`database/sql/bodega_los_olivos_mysql.sql`](database/sql/bodega_los_olivos_mysql.sql).
+   - Ejecuta `php artisan migrate --force`, instala `node_modules`, compila Vite (`npm run build`) y calienta cachés (`route:cache`, `event:cache`, `view:cache`).
+   *(Para restaurar la base de datos al snapshot original en cualquier momento: `.\scripts\setup-isolated.ps1 -ResetFromSql`.)*
+
+### Opción B — Instalación manual estándar (Laragon, XAMPP, Linux o macOS)
+
+1. **Inicia MySQL** (Laragon, XAMPP o servicio local).
+2. **Clona/copia el proyecto** e instala dependencias:
+   ```powershell
+   composer install
+   npm ci
+   npm run build
+   ```
+3. **Configura variables de entorno:**
+   ```powershell
+   copy .env.example .env
+   php artisan key:generate
+   ```
+   Verifica en `.env` los datos de tu MySQL:
+   ```env
+   APP_URL=http://127.0.0.1:8000
+   DB_CONNECTION=mysql
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_DATABASE=bodega_los_olivos
+   DB_USERNAME=root
+   DB_PASSWORD=
+   ```
+4. **Crea la base e importa los datos reales actuales** (elige 1 método):
+   - **Automático multiplataforma (PHP PDO):**
+     ```powershell
+     php scripts/bootstrap-db.php
+     php artisan migrate --force
+     ```
+   - **XAMPP (phpMyAdmin):** abre `http://localhost/phpmyadmin` → pestaña **Importar** → selecciona `database/sql/bodega_los_olivos_mysql.sql` → **Importar**.
+   - **Laragon (HeidiSQL o terminal):**
+     ```powershell
+     mysql -u root --default-character-set=utf8mb4 < database\sql\bodega_los_olivos_mysql.sql
+     ```
+5. **Inicia el servidor local:**
+   ```powershell
+   php artisan serve
    ```
 
-3. Visita `http://localhost:8000`. La primera ejecución instala Composer, crea la base SQLite del contenedor y aplica migraciones y contenido inicial.
-4. Abre `http://localhost:8000/setup` para crear el primer administrador; el formulario se cierra al crear la cuenta.
+> **Alternativa sin importar el `.sql` (recrear datos base desde seeders Laravel):**
+> ```powershell
+> php artisan migrate:fresh --seed --force
+> php artisan db:seed --class=DemoSeeder --force
+> php artisan db:seed --class=BodegaCatalogSeeder --force
+> php artisan db:seed --class=DemoUsersSeeder --force
+> ```
 
-Detén el servicio con `Ctrl+C` y vuelve a iniciarlo con `docker compose up`. Los datos SQLite y la clave de la aplicación viven en el volumen `bodega_storage`, independiente de XAMPP. `docker compose down` conserva esos datos; evita `docker compose down --volumes` si quieres mantenerlos. Para eliminar el contenedor e imagen sin borrar datos: `docker compose down`.
+---
 
-## Funcionalidades
+## 3. URLs principales y credenciales precargadas
 
-- Inicio público editable: banner, presentación, productos disponibles, preguntas frecuentes, contacto y enlace a WhatsApp.
-- Acceso de administrador con correo/contraseña, inicio Google opcional y recuperación por enlace de correo.
-- Resumen financiero, cartera CRM de clientes con datos fiscales, contacto, ubicación, origen, historial de productos y mensajes predefinidos por WhatsApp, inventario con sugerencia de precio, proveedores e historial de compras.
-- Registro de ventas y compras con actualización transaccional del inventario.
-- Utilidad por producto basada en costo de compra más gastos directos por unidad; gastos generales e impuestos no están incluidos.
-- Formularios de contacto y bandeja privada para responder por WhatsApp.
-- Asistente NIA local basado en comandos para consultas de ventas y altas simples de clientes/productos; no requiere ni conecta una API de IA externa.
-- Exportación CSV compatible con Excel para ventas, clientes y productos; las ventas se pueden imprimir o guardar como PDF desde el navegador.
+- **Tienda pública:** `http://127.0.0.1:8000/`
+- **Acceso administrador / caja:** `http://127.0.0.1:8000/login?panel=1`
+- **Punto de Venta (protegido):** `http://127.0.0.1:8000/punto-de-venta`
 
-## Integraciones opcionales
+| Rol RBAC | Correo | Contraseña | Acceso al POS | Módulos permitidos |
+| :--- | :--- | :--- | :---: | :--- |
+| **Super Administrador** | `admin@bodega.pe` | `AdminBodega2026!` | Sí | Control total, usuarios y matriz RBAC |
+| **Cajero / Ventas** | `cajero@bodega.pe` | `CajeroBodega2026!` | Sí | Dashboard, POS, Ventas, Clientes, Consultas |
+| **Almacenero y Compras** | `almacenero@bodega.pe` | `AlmacenBodega2026!` | Bloqueado (`403`) | Productos, Categorías, Inventario, Proveedores |
 
-### Acceso Google
+---
 
-Crea credenciales OAuth para la URL de callback `http://TU-DOMINIO/auth/google/callback` y define `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_REDIRECT_URI` en `.env`. Google solo puede iniciar sesión para una cuenta administradora ya creada; no crea cuentas automáticamente.
+## 4. Cómo extraer los datos reales actuales del proyecto
 
-### Recuperación de acceso
-
-Configura un proveedor de correo SMTP en `.env` para enviar enlaces de restablecimiento. En desarrollo, el driver `log` escribe el mensaje localmente en `storage/logs`; no envía correos reales.
-
-## Verificación
+Cada vez que registres productos nuevos, categorías, imágenes, ventas o cambios en el editor web y quieras llevarte tu base real actualizada a otra PC, ejecuta:
 
 ```powershell
-php artisan test
-npm run build
-php artisan route:list
+php artisan db:export-sql
 ```
+
+Esto regenera [`database/sql/bodega_los_olivos_mysql.sql`](database/sql/bodega_los_olivos_mysql.sql) directamente desde tu MySQL activo:
+- Normaliza automáticamente colaciones (`utf8mb4_unicode_ci`) para compatibilidad total entre **MySQL 8 (Laragon)** y **MariaDB 10.4+ (XAMPP)**.
+- Excluye filas efímeras de `sessions`, `cache`, `jobs` y borra `remember_token` de usuarios por seguridad.
+- Recuerda copiar también la carpeta [`public/images/products/`](public/images/products/) (donde se guardan las fotos subidas de productos) junto con el repositorio.
+
+---
+
+## 5. Snapshot real incluido actualmente en el proyecto
+
+Los datos extraídos en `database/sql/bodega_los_olivos_mysql.sql` corresponden al estado real vigente de la base `bodega_los_olivos`:
+
+- **41 productos** activos y públicos con fotografía local en `public/images/products/` (`40` `.jpg` optimizados a 480×480 + `beb-006-czs5kc.png`).
+- **9 categorías** (`Abarrotes`, `Lácteos`, `Bebidas`, `Panadería`, `Desayunos`, `Limpieza`, `Snacks y Golosinas`, `Cuidado Personal`, `Peluches`).
+- **6 clientes** (personas naturales y empresas con DNI/RUC) y **3 proveedores** con **4 compras registradas**.
+- **16 ventas** de historial en 6 meses + **2 tickets POS** con **3 ítems**.
+- **5 secciones editables** de portada (`home`, `banner`, `about`, `contact`, `faq`) y **2 consultas web**.
+- **5 roles RBAC**, **20 permisos granulares** y **3 usuarios** operativos.
+
+---
+
+## 6. Documentación técnica complementaria
+
+- [`docs/ARQUITECTURA_Y_MODULOS.md`](docs/ARQUITECTURA_Y_MODULOS.md) — Arquitectura completa, flujo 3D, Flip Cards, buscador/paginación, SKU automático por categoría, editor en vivo, Excel `.xlsx`, rendimiento y guía de resolución de problemas.
+- [`docs/BASE_DATOS_Y_SEGURIDAD.md`](docs/BASE_DATOS_Y_SEGURIDAD.md) — Esquema relacional MySQL completo, conteos reales, exportación/importación `.sql`, RBAC y capas de seguridad anti-XSS / anti-SQLi.
+- [`docs/MIGRACION_POS_NEGOIA.md`](docs/MIGRACION_POS_NEGOIA.md) — Especificación del módulo Punto de Venta (React + TypeScript), Modo Manos Libres por voz e integración Ollama.
+
+---
+
+## 7. Comandos de verificación y pruebas
+
+```powershell
+# Pruebas automatizadas (SQLite en memoria, sin tocar MySQL)
+php artisan test
+
+# Exportar snapshot SQL desde MySQL real
+php artisan db:export-sql
+
+# Verificar conectividad Ollama para POS
+php artisan ollama:check --warm
+
+# Verificar TypeScript y compilar Vite
+npx tsc --noEmit
+npm run build
+```
+
+> **Nota:** Para que las pruebas (`php artisan test`) sigan usando SQLite `:memory:` definido en `phpunit.xml`, nunca ejecutes `php artisan config:cache` en entorno de desarrollo/pruebas (`route:cache`, `event:cache` y `view:cache` sí son seguros).

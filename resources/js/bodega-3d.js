@@ -286,6 +286,8 @@ function optimizeSceneGraph(gltfScene, catalog, envTexture) {
     });
 
     const optimizedRoot = new THREE.Group();
+    const retainedGeometries = new Set();
+    const retainedMaterials = new Set();
 
     // Preserve camera anchor nodes safely in scene coordinates
     cameraAnchors.forEach((camNode) => {
@@ -299,10 +301,12 @@ function optimizeSceneGraph(gltfScene, catalog, envTexture) {
 
     // 1. Merge static architecture/shelves/decorations per shared material & attributes
     staticBuckets.forEach(({ material, entries }) => {
+        retainedMaterials.add(material);
         if (entries.length === 1) {
             const clone = new THREE.Mesh(entries[0].node.geometry, material);
             clone.applyMatrix4(entries[0].worldMatrix);
             clone.frustumCulled = true;
+            retainedGeometries.add(entries[0].node.geometry);
             optimizedRoot.add(clone);
             return;
         }
@@ -326,20 +330,26 @@ function optimizeSceneGraph(gltfScene, catalog, envTexture) {
             if (merged) {
                 const mergedMesh = new THREE.Mesh(merged, material);
                 mergedMesh.frustumCulled = true;
+                retainedGeometries.add(merged);
                 optimizedRoot.add(mergedMesh);
                 return;
             }
+        } else {
+            bakedGeos.forEach((g) => g.dispose());
         }
 
         entries.forEach((item) => {
             const m = new THREE.Mesh(item.node.geometry, material);
             m.applyMatrix4(item.worldMatrix);
+            retainedGeometries.add(item.node.geometry);
             optimizedRoot.add(m);
         });
     });
 
     // 2. Instance repeated interactive items (products, fruit baskets, etc.)
     interactiveBuckets.forEach(({ geometry, material, entries }) => {
+        retainedGeometries.add(geometry);
+        retainedMaterials.add(material);
         if (entries.length === 1) {
             const item = entries[0];
             const mesh = new THREE.Mesh(geometry, material);
@@ -363,11 +373,33 @@ function optimizeSceneGraph(gltfScene, catalog, envTexture) {
         interactiveTargets.push(instanced);
     });
 
+    // Dispose superseded source geometries and materials from raw GLB to prevent CPU/VRAM bloat
+    const disposedSourceGeos = new Set();
+    const disposedSourceMats = new Set();
+    gltfScene.traverse((node) => {
+        if (!node.isMesh) return;
+        if (node.geometry && !retainedGeometries.has(node.geometry) && !disposedSourceGeos.has(node.geometry)) {
+            disposedSourceGeos.add(node.geometry);
+            node.geometry.dispose();
+        }
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        mats.forEach((mat) => {
+            if (mat && !retainedMaterials.has(mat) && !disposedSourceMats.has(mat)) {
+                disposedSourceMats.add(mat);
+                mat.dispose();
+            }
+        });
+    });
+
     optimizedRoot.updateMatrixWorld(true);
     return { root: optimizedRoot, interactiveTargets };
 }
 
 export function initBodega3DViewer(stageEl, options = {}) {
+    if (!stageEl || stageEl.dataset.bodega3dMounted === 'true') {
+        return false;
+    }
+
     const viewport = stageEl.querySelector('[data-bodega-viewport]');
     const canvas = stageEl.querySelector('[data-bodega-canvas]');
     const posterImg = stageEl.querySelector('[data-bodega-img]');
@@ -385,6 +417,8 @@ export function initBodega3DViewer(stageEl, options = {}) {
         return false;
     }
 
+    stageEl.dataset.bodega3dMounted = 'true';
+
     let catalog = [];
     try {
         catalog = JSON.parse(viewport.dataset.bodegaCatalog || '[]');
@@ -394,15 +428,44 @@ export function initBodega3DViewer(stageEl, options = {}) {
 
     const reducedMotion = Boolean(options.prefersReducedMotion);
 
+    const hideLoadingBadge = (immediate = false) => {
+        if (!loadingBadge) return;
+        const finishHide = () => {
+            loadingBadge.classList.remove('inline-flex');
+            loadingBadge.classList.add('hidden');
+            loadingBadge.hidden = true;
+            loadingBadge.style.display = 'none';
+        };
+
+        if (immediate || reducedMotion) {
+            finishHide();
+            return;
+        }
+
+        loadingBadge.classList.add('opacity-0');
+        window.setTimeout(finishHide, 200);
+    };
+
+    const exitExpandedMode = () => {
+        if (stageEl.classList.contains('bodega-stage-expanded')) {
+            stageEl.classList.remove('bodega-stage-expanded');
+            document.body.classList.remove('is-3d-expanded');
+            expandBtn?.setAttribute('aria-pressed', 'false');
+            if (expandBtn) expandBtn.title = 'Ampliar visor 3D';
+        }
+    };
+
     let renderer;
     try {
         renderer = new THREE.WebGLRenderer({
             canvas,
-            antialias: true,
+            antialias: (window.devicePixelRatio || 1) <= 1.5,
             alpha: false,
-            powerPreference: 'high-performance',
+            powerPreference: 'default',
+            failIfMajorPerformanceCaveat: false,
         });
     } catch {
+        hideLoadingBadge(true);
         return false;
     }
 
@@ -423,7 +486,11 @@ export function initBodega3DViewer(stageEl, options = {}) {
     scene.background = new THREE.Color(0x192315);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    const roomEnvironment = new RoomEnvironment();
+    const envTarget = pmremGenerator.fromScene(roomEnvironment, 0.04);
+    // Dispose temporary PMREM generator & RoomEnvironment immediately to free VRAM
+    roomEnvironment.dispose();
+    pmremGenerator.dispose();
 
     const camera = new THREE.PerspectiveCamera(44, Math.max(viewport.clientWidth, 1) / Math.max(viewport.clientHeight, 1), 0.08, 45);
     camera.position.set(0.28, 1.56, 0.75);
@@ -459,9 +526,13 @@ export function initBodega3DViewer(stageEl, options = {}) {
     let hoveredKey = null;
     let isStageVisible = true;
     let rafId = null;
+    let isTicking = false;
+    let isUpdatingControls = false;
     let needsRender = true;
     let isOrbiting = false;
     let lastHoverCheck = 0;
+    let contextLost = false;
+    let disposed = false;
 
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
@@ -475,11 +546,24 @@ export function initBodega3DViewer(stageEl, options = {}) {
         });
     };
 
-    const requestRender = () => {
-        needsRender = true;
-        if (!rafId && isStageVisible) {
-            rafId = requestAnimationFrame(tick);
+    const stopLoop = () => {
+        if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
         }
+    };
+
+    const scheduleNextFrame = () => {
+        if (disposed || contextLost || !isStageVisible || document.hidden || isTicking || rafId !== null) {
+            return;
+        }
+        rafId = requestAnimationFrame(tick);
+    };
+
+    const requestRender = () => {
+        if (disposed || contextLost) return;
+        needsRender = true;
+        scheduleNextFrame();
     };
 
     const computeTargetDpr = (w) => {
@@ -528,7 +612,9 @@ export function initBodega3DViewer(stageEl, options = {}) {
             controls.target.copy(tmpTarget);
             const prevDamping = controls.enableDamping;
             controls.enableDamping = false;
+            isUpdatingControls = true;
             controls.update();
+            isUpdatingControls = false;
             controls.enableDamping = prevDamping;
             activeFlight = null;
             requestRender();
@@ -678,6 +764,10 @@ export function initBodega3DViewer(stageEl, options = {}) {
     });
 
     controls.addEventListener('change', () => {
+        if (isUpdatingControls) {
+            needsRender = true;
+            return;
+        }
         requestRender();
     });
 
@@ -756,89 +846,194 @@ export function initBodega3DViewer(stageEl, options = {}) {
         requestAnimationFrame(resizeRenderer);
     });
 
-    document.addEventListener('keydown', (e) => {
+    let resizeObserver = null;
+    let visibilityObserver = null;
+
+    const fallbackToPhotoMode = () => {
+        stopLoop();
+        activeFlight = null;
+        exitExpandedMode();
+        closeInspector();
+        hoverTip?.classList.add('hidden');
+        hideLoadingBadge(true);
+        stageEl.dataset.mode3d = 'fallback';
+        canvas.classList.remove('is-ready');
+        posterImg?.classList.remove('is-hidden-3d');
+        if (hintLabel) hintLabel.textContent = 'Mueve o arrastra la escena';
+    };
+
+    const disposeViewer = () => {
+        if (disposed) return;
+        disposed = true;
+        stopLoop();
+        activeFlight = null;
+        exitExpandedMode();
+        resizeObserver?.disconnect();
+        visibilityObserver?.disconnect();
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        document.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('pagehide', disposeViewer);
+        controls.dispose();
+
+        if (sceneRoot) {
+            const geos = new Set();
+            const mats = new Set();
+            const texs = new Set();
+            sceneRoot.traverse((obj) => {
+                if (obj.geometry) geos.add(obj.geometry);
+                if (obj.material) {
+                    const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+                    list.forEach((m) => {
+                        mats.add(m);
+                        if (m.map) texs.add(m.map);
+                    });
+                }
+            });
+            geos.forEach((g) => g.dispose());
+            texs.forEach((t) => t.dispose());
+            mats.forEach((m) => m.dispose());
+            scene.remove(sceneRoot);
+            sceneRoot = null;
+        }
+
+        interactiveMeshes = [];
+        envTarget.dispose();
+        renderer.dispose();
+    };
+
+    const onKeyDown = (e) => {
         if (e.key !== 'Escape') return;
         if (inspector && !inspector.classList.contains('hidden')) {
             closeInspector();
         } else if (stageEl.classList.contains('bodega-stage-expanded')) {
-            stageEl.classList.remove('bodega-stage-expanded');
-            document.body.classList.remove('is-3d-expanded');
-            expandBtn?.setAttribute('aria-pressed', 'false');
+            exitExpandedMode();
             requestAnimationFrame(resizeRenderer);
-        }
-    });
-
-    const tick = (now) => {
-        rafId = null;
-        if (!isStageVisible) return;
-
-        let keepTicking = false;
-
-        if (activeFlight) {
-            const elapsed = now - activeFlight.startTime;
-            const rawProgress = Math.min(1, elapsed / activeFlight.duration);
-            const eased = easeInOutCubic(rawProgress);
-
-            camera.position.lerpVectors(activeFlight.fromPos, activeFlight.toPos, eased);
-            controls.target.lerpVectors(activeFlight.fromTarget, activeFlight.toTarget, eased);
-
-            // Suspender damping mientras se ejecuta el vuelo suavizado para cero tirones
-            const prevDamping = controls.enableDamping;
-            controls.enableDamping = false;
-            controls.update();
-            controls.enableDamping = prevDamping;
-
-            needsRender = true;
-            if (rawProgress >= 1) {
-                activeFlight = null;
-            } else {
-                keepTicking = true;
-            }
-        } else if (controls.update()) {
-            needsRender = true;
-            keepTicking = true;
-        }
-
-        if (needsRender) {
-            renderer.render(scene, camera);
-            needsRender = false;
-
-            if (lastTickTimestamp > 0 && (keepTicking || activeFlight)) {
-                const vsyncDelta = now - lastTickTimestamp;
-                if (vsyncDelta > 34) {
-                    slowFrameStreak += 1;
-                    if (slowFrameStreak >= 4) {
-                        slowFrameStreak = 0;
-                        if (stageEl.classList.contains('bodega-stage-expanded') && expandedDprCap > 0.78) {
-                            expandedDprCap = 0.78;
-                            resizeRenderer();
-                        } else if (adaptiveScaleCap > 0.85) {
-                            adaptiveScaleCap = 0.85;
-                            resizeRenderer();
-                        }
-                    }
-                } else {
-                    slowFrameStreak = 0;
-                }
-            }
-            lastTickTimestamp = (keepTicking || activeFlight) ? now : 0;
-        }
-
-        if (keepTicking || activeFlight) {
-            rafId = requestAnimationFrame(tick);
         }
     };
 
-    const resizeObserver = typeof ResizeObserver !== 'undefined'
+    document.addEventListener('keydown', onKeyDown);
+
+    const onVisibilityChange = () => {
+        if (document.hidden) {
+            stopLoop();
+            lastTickTimestamp = 0;
+        } else if (isStageVisible && !contextLost && !disposed) {
+            requestRender();
+        }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', disposeViewer);
+
+    canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+        fallbackToPhotoMode();
+    }, false);
+
+    canvas.addEventListener('webglcontextrestored', () => {
+        if (disposed) return;
+        contextLost = false;
+        if (sceneRoot) {
+            stageEl.dataset.mode3d = 'ready';
+            canvas.classList.add('is-ready');
+            posterImg?.classList.add('is-hidden-3d');
+            resizeRenderer();
+            requestRender();
+        }
+    }, false);
+
+    const tick = (now) => {
+        rafId = null;
+        if (disposed || contextLost || !isStageVisible || document.hidden) {
+            return;
+        }
+
+        isTicking = true;
+        let keepTicking = false;
+
+        try {
+            if (activeFlight) {
+                const elapsed = now - activeFlight.startTime;
+                const rawProgress = Math.min(1, elapsed / activeFlight.duration);
+                const eased = easeInOutCubic(rawProgress);
+
+                camera.position.lerpVectors(activeFlight.fromPos, activeFlight.toPos, eased);
+                controls.target.lerpVectors(activeFlight.fromTarget, activeFlight.toTarget, eased);
+
+                // Suspender damping mientras se ejecuta el vuelo suavizado para cero tirones
+                const prevDamping = controls.enableDamping;
+                controls.enableDamping = false;
+                isUpdatingControls = true;
+                controls.update();
+                isUpdatingControls = false;
+                controls.enableDamping = prevDamping;
+
+                needsRender = true;
+                if (rawProgress >= 1) {
+                    activeFlight = null;
+                } else {
+                    keepTicking = true;
+                }
+            } else {
+                isUpdatingControls = true;
+                const moved = controls.update();
+                isUpdatingControls = false;
+                if (moved) {
+                    needsRender = true;
+                    keepTicking = true;
+                }
+            }
+
+            if (needsRender) {
+                renderer.render(scene, camera);
+                needsRender = false;
+
+                if (lastTickTimestamp > 0 && (keepTicking || activeFlight)) {
+                    const vsyncDelta = now - lastTickTimestamp;
+                    if (vsyncDelta > 34) {
+                        slowFrameStreak += 1;
+                        if (slowFrameStreak >= 4) {
+                            slowFrameStreak = 0;
+                            if (stageEl.classList.contains('bodega-stage-expanded') && expandedDprCap > 0.78) {
+                                expandedDprCap = 0.78;
+                                resizeRenderer();
+                            } else if (adaptiveScaleCap > 0.85) {
+                                adaptiveScaleCap = 0.85;
+                                resizeRenderer();
+                            }
+                        }
+                    } else {
+                        slowFrameStreak = 0;
+                    }
+                }
+                lastTickTimestamp = (keepTicking || activeFlight) ? now : 0;
+            }
+        } catch {
+            isTicking = false;
+            fallbackToPhotoMode();
+            return;
+        }
+
+        isTicking = false;
+
+        if (keepTicking || activeFlight || needsRender) {
+            scheduleNextFrame();
+        }
+    };
+
+    resizeObserver = typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => resizeRenderer())
         : null;
     resizeObserver?.observe(viewport);
 
-    const visibilityObserver = typeof IntersectionObserver !== 'undefined'
+    visibilityObserver = typeof IntersectionObserver !== 'undefined'
         ? new IntersectionObserver((entries) => {
             isStageVisible = entries.some((entry) => entry.isIntersecting);
             if (isStageVisible) {
                 requestRender();
+            } else {
+                stopLoop();
             }
         }, { threshold: 0.05 })
         : null;
@@ -848,35 +1043,47 @@ export function initBodega3DViewer(stageEl, options = {}) {
     loader.load(
         modelUrl,
         (gltf) => {
-            const optimized = optimizeSceneGraph(gltf.scene, catalog, envTarget.texture);
-            sceneRoot = optimized.root;
-            interactiveMeshes = optimized.interactiveTargets;
-            scene.add(sceneRoot);
+            if (disposed || contextLost) return;
+            try {
+                const optimized = optimizeSceneGraph(gltf.scene, catalog, envTarget.texture);
+                sceneRoot = optimized.root;
+                interactiveMeshes = optimized.interactiveTargets;
+                scene.add(sceneRoot);
 
-            const initialPos = sceneRoot.getObjectByName(VISTAS.general.pos);
-            const initialTarget = sceneRoot.getObjectByName(VISTAS.general.target);
-            if (initialPos && initialTarget) {
-                initialPos.getWorldPosition(tmpPos);
-                initialTarget.getWorldPosition(tmpTarget);
-                camera.position.copy(tmpPos);
-                controls.target.copy(tmpTarget);
-                const prevDamping = controls.enableDamping;
-                controls.enableDamping = false;
-                controls.update();
-                controls.enableDamping = prevDamping;
+                const initialPos = sceneRoot.getObjectByName(VISTAS.general.pos);
+                const initialTarget = sceneRoot.getObjectByName(VISTAS.general.target);
+                if (initialPos && initialTarget) {
+                    initialPos.getWorldPosition(tmpPos);
+                    initialTarget.getWorldPosition(tmpTarget);
+                    camera.position.copy(tmpPos);
+                    controls.target.copy(tmpTarget);
+                    const prevDamping = controls.enableDamping;
+                    controls.enableDamping = false;
+                    isUpdatingControls = true;
+                    controls.update();
+                    isUpdatingControls = false;
+                    controls.enableDamping = prevDamping;
+                }
+
+                stageEl.dataset.mode3d = 'ready';
+                resizeRenderer();
+                stopLoop();
+                needsRender = false;
+                renderer.render(scene, camera);
+
+                if (progressBar) progressBar.style.width = '100%';
+                if (progressText) progressText.textContent = '100%';
+
+                canvas.classList.add('is-ready');
+                posterImg?.classList.add('is-hidden-3d');
+                hideLoadingBadge(false);
+                if (hintLabel) hintLabel.textContent = VISTAS.general.hint;
+            } catch {
+                fallbackToPhotoMode();
             }
-
-            stageEl.dataset.mode3d = 'ready';
-            resizeRenderer();
-            renderer.render(scene, camera);
-
-            canvas.classList.add('is-ready');
-            posterImg?.classList.add('is-hidden-3d');
-            loadingBadge?.classList.add('hidden');
-            if (hintLabel) hintLabel.textContent = VISTAS.general.hint;
         },
         (xhr) => {
-            if (!progressBar || !progressText) return;
+            if (disposed || !progressBar || !progressText) return;
             const total = xhr.total || 0;
             const ratio = total > 0 ? Math.min(0.98, xhr.loaded / total) : Math.min(0.9, (xhr.loaded || 0) / (4.5 * 1024 * 1024));
             const pct = Math.max(8, Math.round(ratio * 100));
@@ -884,10 +1091,8 @@ export function initBodega3DViewer(stageEl, options = {}) {
             progressText.textContent = `${pct}%`;
         },
         () => {
-            loadingBadge?.classList.add('hidden');
-            envTarget.dispose();
-            pmremGenerator.dispose();
-            renderer.dispose();
+            fallbackToPhotoMode();
+            disposeViewer();
         }
     );
 

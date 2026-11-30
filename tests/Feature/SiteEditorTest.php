@@ -45,7 +45,15 @@ class SiteEditorTest extends TestCase
             ->assertSee('Guardar cambios del sitio')
             ->assertSee('Productos públicos (1)')
             ->assertSee('Café Tostado Chanchamayo')
+            ->assertSee('data-site-preview-frame', false)
+            ->assertSee(route('home', ['preview' => 1]), false)
             ->assertDontSee('Producto Oculto Interno');
+
+        // Authenticated preview route omits blocking preloader and includes live postMessage bridge
+        $this->get(route('home', ['preview' => 1]))
+            ->assertOk()
+            ->assertDontSee('id="site-preloader"', false)
+            ->assertSee('nexo-site-preview-sync', false);
     }
 
     public function test_admin_can_update_sections_with_internal_anchors_normalized_whatsapp_and_faq(): void
@@ -56,10 +64,13 @@ class SiteEditorTest extends TestCase
             ->put(route('admin.site.update'), [
                 'sections' => [
                     'home' => [
+                        'eyebrow' => 'Bodega Moderna · Miraflores',
                         'title' => 'Tu bodega moderna en Miraflores.',
                         'content' => 'Productos frescos todos los días directo a tu mesa.',
                         'cta_label' => 'Ver despensa ahora',
                         'cta_url' => '#productos',
+                        'secondary_cta_label' => 'Escribir por pedido',
+                        'secondary_cta_url' => '#contacto',
                         'active' => '1',
                     ],
                     'banner' => [
@@ -96,8 +107,10 @@ class SiteEditorTest extends TestCase
 
         $this->get(route('home'))
             ->assertOk()
+            ->assertSee('Bodega Moderna · Miraflores')
             ->assertSee('Tu bodega moderna en Miraflores.')
             ->assertSee('Ver despensa ahora')
+            ->assertSee('Escribir por pedido')
             ->assertSee('Cosecha fresca de estación')
             ->assertSee('Ir a consultas')
             ->assertSee('Tradición familiar renovada')
@@ -169,6 +182,8 @@ class SiteEditorTest extends TestCase
                         'content' => 'Texto',
                         'cta_label' => 'Ir',
                         'cta_url' => 'javascript:alert(1)',
+                        'secondary_cta_label' => 'Secundario',
+                        'secondary_cta_url' => 'javascript:alert(2)',
                         'active' => '1',
                     ],
                     'contact' => [
@@ -180,6 +195,6 @@ class SiteEditorTest extends TestCase
                 ],
             ])
             ->assertRedirect(route('admin.site.edit'))
-            ->assertSessionHasErrors(['sections.home.cta_url', 'sections.contact.whatsapp']);
+            ->assertSessionHasErrors(['sections.home.cta_url', 'sections.home.secondary_cta_url', 'sections.contact.whatsapp']);
     }
 }

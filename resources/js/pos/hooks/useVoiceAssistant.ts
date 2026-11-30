@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getErrorMessage, posApi } from "@pos/api";
+import { encodePcmWav } from "@pos/utils/audioWav";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -50,6 +52,32 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   if (typeof window === "undefined") return null;
   const win = window as WindowWithSpeech;
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+function hasLocalMicSupport(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia)
+  );
+}
+
+function getStickyLocalStt(): boolean {
+  try {
+    return typeof window !== "undefined" && window.sessionStorage.getItem("pos_local_stt") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setStickyLocalStt(): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem("pos_local_stt", "1");
+    }
+  } catch {
+    // Ignorar si sessionStorage no está disponible
+  }
 }
 
 function hasSpeechSynthesis(): boolean {
@@ -240,15 +268,33 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
     onTranscriptReady,
   } = options;
 
-  const [isSupported] = useState<boolean>(() => getSpeechRecognitionCtor() !== null);
+  const [isSupported] = useState<boolean>(
+    () => getSpeechRecognitionCtor() !== null || hasLocalMicSupport(),
+  );
   const [ttsSupported] = useState<boolean>(() => hasSpeechSynthesis());
   const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [usingLocalStt, setUsingLocalStt] = useState<boolean>(
+    () => getSpeechRecognitionCtor() === null || getStickyLocalStt(),
+  );
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isHandsFreeMode, setHandsFreeModeState] = useState(initialHandsFreeMode);
   const [transcript, setTranscript] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const useLocalSttRef = useRef<boolean>(getSpeechRecognitionCtor() === null || getStickyLocalStt());
+  const localRecorderRef = useRef<{
+    stream: MediaStream;
+    audioCtx: AudioContext;
+    processor: ScriptProcessorNode;
+    source: MediaStreamAudioSourceNode;
+    zeroGain: GainNode;
+    chunks: Float32Array[];
+    vadTimer: number | null;
+    maxTimer: number | null;
+    stopped: boolean;
+  } | null>(null);
   const activeLangRef = useRef<string>(lang);
   const fallbackAttemptedRef = useRef(false);
   const abortedManuallyRef = useRef(false);
@@ -258,6 +304,18 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   const onTranscriptReadyRef = useRef(onTranscriptReady);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+
+  // Brave bloquea los servidores cloud de Web Speech API; activamos directo STT local en Windows
+  useEffect(() => {
+    const nav = navigator as Navigator & { brave?: { isBrave?: () => Promise<boolean> } };
+    nav.brave?.isBrave?.().then((yes) => {
+      if (yes) {
+        useLocalSttRef.current = true;
+        setUsingLocalStt(true);
+        setStickyLocalStt();
+      }
+    }).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     onTranscriptReadyRef.current = onTranscriptReady;
@@ -307,8 +365,169 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
     setIsSpeaking(false);
   }, [clearAutoListenTimer]);
 
+  const cleanupLocalRecorder = useCallback((submitAudio: boolean) => {
+    const rec = localRecorderRef.current;
+    if (!rec || rec.stopped) return;
+    rec.stopped = true;
+    localRecorderRef.current = null;
+
+    if (rec.vadTimer !== null) window.clearInterval(rec.vadTimer);
+    if (rec.maxTimer !== null) window.clearTimeout(rec.maxTimer);
+
+    const sampleRate = rec.audioCtx.sampleRate || 16000;
+    const chunks = rec.chunks.slice();
+
+    try { rec.processor.disconnect(); } catch { /* noop */ }
+    try { rec.source.disconnect(); } catch { /* noop */ }
+    try { rec.zeroGain.disconnect(); } catch { /* noop */ }
+    rec.stream.getTracks().forEach((t) => {
+      try { t.stop(); } catch { /* noop */ }
+    });
+    void rec.audioCtx.close().catch(() => undefined);
+
+    setIsListening(false);
+
+    if (!submitAudio || chunks.length === 0) return;
+
+    const wavBlob = encodePcmWav(chunks, sampleRate, 16000);
+    setIsTranscribing(true);
+
+    void posApi.transcribeAudio(wavBlob)
+      .then((res) => {
+        const text = (res.text || "").trim();
+        if (!text) {
+          setError("No se escuchó voz clara. Acerca el micrófono o intenta de nuevo.");
+          return;
+        }
+        setTranscript(text);
+        onTranscriptReadyRef.current?.(text);
+      })
+      .catch((err) => {
+        setError(getErrorMessage(err, "No se pudo transcribir el audio local."));
+      })
+      .finally(() => {
+        setIsTranscribing(false);
+      });
+  }, []);
+
+  const startLocalRecording = useCallback(async () => {
+    if (!window.isSecureContext) {
+      setError("El micrófono requiere abrir la caja en http://localhost, http://127.0.0.1 o HTTPS.");
+      return;
+    }
+
+    if (!hasLocalMicSupport()) {
+      setError("Tu navegador no permite acceso al micrófono.");
+      return;
+    }
+
+    if (isSpeakingRef.current) {
+      stopSpeaking();
+    }
+    clearAutoListenTimer();
+    cleanupLocalRecorder(false);
+
+    setError(null);
+    setTranscript("");
+    setUsingLocalStt(true);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+
+      const AudioCtx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) {
+        stream.getTracks().forEach((t) => t.stop());
+        setError("AudioContext no disponible en este navegador.");
+        return;
+      }
+
+      const audioCtx = new AudioCtx();
+      if (audioCtx.state === "suspended") {
+        await audioCtx.resume();
+      }
+
+      const source = audioCtx.createMediaStreamSource(stream);
+      const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      const zeroGain = audioCtx.createGain();
+      zeroGain.gain.value = 0;
+
+      const chunks: Float32Array[] = [];
+      let heardSpeech = false;
+      let lastSpeechAt = performance.now();
+      const startedAt = performance.now();
+
+      processor.onaudioprocess = (evt) => {
+        const input = evt.inputBuffer.getChannelData(0);
+        const copy = new Float32Array(input.length);
+        copy.set(input);
+        chunks.push(copy);
+
+        let sumSq = 0;
+        for (let i = 0; i < copy.length; i++) {
+          sumSq += copy[i] * copy[i];
+        }
+        const rms = Math.sqrt(sumSq / copy.length);
+        if (rms > 0.009) {
+          heardSpeech = true;
+          lastSpeechAt = performance.now();
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(zeroGain);
+      zeroGain.connect(audioCtx.destination);
+
+      const vadTimer = window.setInterval(() => {
+        const now = performance.now();
+        if (heardSpeech && now - lastSpeechAt >= 1350 && now - startedAt >= 900) {
+          cleanupLocalRecorder(true);
+        } else if (!heardSpeech && now - startedAt >= 6500) {
+          cleanupLocalRecorder(false);
+          setError("No se detectó voz en el micrófono. Intenta hablar más cerca o escribe tu pedido.");
+        }
+      }, 180);
+
+      const maxTimer = window.setTimeout(() => {
+        cleanupLocalRecorder(heardSpeech);
+      }, 12000);
+
+      localRecorderRef.current = {
+        stream,
+        audioCtx,
+        processor,
+        source,
+        zeroGain,
+        chunks,
+        vadTimer,
+        maxTimer,
+        stopped: false,
+      };
+      setIsListening(true);
+    } catch (err) {
+      const domName = err instanceof DOMException ? err.name : "";
+      if (domName === "NotAllowedError" || domName === "PermissionDeniedError") {
+        setError("Permiso de micrófono bloqueado. Habilítalo en el ícono del candado junto a la URL.");
+      } else if (domName === "NotFoundError" || domName === "DevicesNotFoundError") {
+        setError("No detectamos ningún micrófono conectado en tu equipo.");
+      } else {
+        setError("No se pudo iniciar el micrófono local.");
+      }
+      setIsListening(false);
+    }
+  }, [cleanupLocalRecorder, clearAutoListenTimer, stopSpeaking]);
+
   const stopListening = useCallback(() => {
     clearAutoListenTimer();
+    if (localRecorderRef.current) {
+      cleanupLocalRecorder(true);
+      return;
+    }
     if (recognitionRef.current) {
       abortedManuallyRef.current = true;
       try {
@@ -318,12 +537,22 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
       }
     }
     setIsListening(false);
-  }, [clearAutoListenTimer]);
+  }, [cleanupLocalRecorder, clearAutoListenTimer]);
 
   const startListeningInternal = useCallback((targetLang: string) => {
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setError("El dictado por voz requiere abrir la caja en http://localhost, http://127.0.0.1 o HTTPS.");
+      return;
+    }
+
+    if (useLocalSttRef.current || !getSpeechRecognitionCtor()) {
+      void startLocalRecording();
+      return;
+    }
+
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
-      setError("Tu navegador no soporta dictado por voz. Prueba en Chrome o Edge.");
+      setError("Tu navegador no soporta dictado por voz. Escribe tu pedido o usa Chrome / Edge.");
       return;
     }
 
@@ -355,6 +584,7 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
     let latestTranscript = "";
     let finalTranscript = "";
     let shouldRetryFallback = false;
+    let shouldSwitchToLocalStt = false;
 
     recognition.onstart = () => {
       setIsListening(true);
@@ -394,12 +624,24 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
         return;
       }
 
+      if (event.error === "network" && hasLocalMicSupport()) {
+        useLocalSttRef.current = true;
+        setUsingLocalStt(true);
+        setStickyLocalStt();
+        shouldSwitchToLocalStt = true;
+        return;
+      }
+
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        setError("Permiso de micrófono denegado. Actívalo en tu navegador para usar voz.");
+        setError("Permiso de micrófono bloqueado. Habilítalo en el ícono del candado junto a la URL.");
+      } else if (event.error === "audio-capture") {
+        setError("No detectamos un micrófono activo en tu equipo. Conéctalo o escribe tu pedido.");
+      } else if (event.error === "network") {
+        setError("Tu navegador bloqueó el servicio de voz en la nube y no se detectó micrófono local.");
       } else if (event.error === "no-speech") {
-        setError("No se detectó voz. Habla cerca del micrófono e intenta de nuevo.");
+        setError("No se detectó voz. Habla cerca del micrófono o escribe tu pedido.");
       } else if (event.error !== "aborted") {
-        setError("No pudimos capturar el audio. Intenta escribiendo o vuelve a hablar.");
+        setError(`No pudimos capturar el audio (${event.error}). Intenta escribiendo tu pedido.`);
       }
       setIsListening(false);
     };
@@ -410,6 +652,11 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
 
       if (shouldRetryFallback) {
         startListeningInternal("es-ES");
+        return;
+      }
+
+      if (shouldSwitchToLocalStt) {
+        void startLocalRecording();
         return;
       }
 
@@ -427,7 +674,7 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
       setError("No se pudo iniciar el micrófono.");
       setIsListening(false);
     }
-  }, [clearAutoListenTimer, stopSpeaking]);
+  }, [clearAutoListenTimer, startLocalRecording, stopSpeaking]);
 
   const startListening = useCallback(() => {
     startListeningInternal(activeLangRef.current);
@@ -536,6 +783,7 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
   useEffect(() => {
     return () => {
       clearAutoListenTimer();
+      cleanupLocalRecorder(false);
       if (recognitionRef.current) {
         abortedManuallyRef.current = true;
         try {
@@ -554,12 +802,14 @@ export function useVoiceAssistant(options: UseVoiceAssistantOptions = {}) {
       }
       isSpeakingRef.current = false;
     };
-  }, [clearAutoListenTimer]);
+  }, [cleanupLocalRecorder, clearAutoListenTimer]);
 
   return {
     isSupported,
     ttsSupported,
     isListening,
+    isTranscribing,
+    usingLocalStt,
     isSpeaking,
     isHandsFreeMode,
     setHandsFreeMode,

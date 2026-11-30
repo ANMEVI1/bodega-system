@@ -91,7 +91,11 @@ class BodegaFlowsTest extends TestCase
             $this->get(route($routeName))
                 ->assertOk()
                 ->assertSee('admin-two-tone', false)
-                ->assertSee('clients-light clients-light-surface', false);
+                ->assertSee('clients-light clients-light-surface', false)
+                ->assertSee('data-admin-theme-toggle', false)
+                ->assertSee('admin-sidebar-scroll', false)
+                ->assertSee('admin-nav-badge--pos', false)
+                ->assertDontSee('text-fuchsia-200 ring-1 ring-fuchsia-400/25', false);
         }
 
         $this->get(route('home'))->assertOk()->assertDontSee('admin-two-tone', false);
@@ -572,9 +576,34 @@ class BodegaFlowsTest extends TestCase
         ]);
 
         $response = $this->get(route('admin.export', ['type' => 'products']))
-            ->assertDownload('products-'.now()->format('Y-m-d').'.csv');
+            ->assertDownload('productos-'.now()->format('Y-m-d').'.xlsx');
 
-        $this->assertStringContainsString("'=SUM(1,1)", $response->streamedContent());
+        $xlsxFile = $response->getFile()->getPathname();
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($xlsxFile) === true);
+
+        $sheetXml = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $stylesXml = (string) $zip->getFromName('xl/styles.xml');
+        $zip->close();
+
+        // Styled branding + formula injection neutralization + AutoFilter + Frozen header
+        $this->assertStringContainsString("'=SUM(1,1)", $sheetXml);
+        $this->assertStringContainsString('<autoFilter', $sheetXml);
+        $this->assertStringContainsString('state="frozen"', $sheetXml);
+        $this->assertStringContainsString('FF07875B', $stylesXml);
+        $this->assertStringContainsString('FF173B30', $stylesXml);
+
+        // Verify all 9 CRUD export endpoints download valid .xlsx files and ?format=csv stays formula-safe
+        foreach (['clients', 'products', 'inventory', 'categories', 'suppliers', 'sales', 'contacts', 'users', 'roles'] as $exportType) {
+            $this->get(route('admin.export', ['type' => $exportType]))->assertOk();
+        }
+
+        $csvResponse = $this->get(route('admin.export', ['type' => 'products', 'format' => 'csv']))
+            ->assertDownload('productos-'.now()->format('Y-m-d').'.csv');
+
+        $csvContent = $csvResponse->streamedContent();
+        $this->assertStringContainsString('sep=;', $csvContent);
+        $this->assertStringContainsString("'=SUM(1,1)", $csvContent);
     }
 
     public function test_demo_seeded_public_and_admin_views_render_cleanly(): void

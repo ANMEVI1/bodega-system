@@ -17,9 +17,17 @@ use Laravel\Socialite\Facades\Socialite;
 
 class AuthController extends Controller
 {
-    public function login(): View|RedirectResponse
+    public function login(Request $request): View|RedirectResponse
     {
-        return User::query()->exists() ? view('auth.login') : redirect()->route('setup');
+        if (! User::query()->exists()) {
+            return redirect()->route('setup');
+        }
+
+        if ($request->boolean('panel')) {
+            $request->session()->forget('url.intended');
+        }
+
+        return view('auth.login');
     }
 
     public function setup(): View|RedirectResponse
@@ -68,7 +76,16 @@ class AuthController extends Controller
         $user->forceFill(['last_login_at' => now()])->save();
         $request->session()->regenerate();
 
-        return redirect()->intended(route($user->firstAllowedAdminRoute()));
+        $intended = (string) $request->session()->get('url.intended', '');
+        $defaultRoute = route($user->firstAllowedAdminRoute());
+
+        if ($intended !== '' && (str_contains($intended, '/punto-de-venta') || str_contains($intended, '/pos')) && ! $user->hasAnyPermission(['pos.use', 'sales.create'])) {
+            $request->session()->forget('url.intended');
+
+            return redirect()->to($defaultRoute);
+        }
+
+        return redirect()->intended($defaultRoute);
     }
 
     public function logout(Request $request): RedirectResponse

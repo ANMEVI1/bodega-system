@@ -12,6 +12,12 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
+            @if(auth()->user()?->hasPermission('exports.download'))
+                <a href="{{ route('admin.export', ['type' => 'roles']) }}" class="btn-subtle text-xs">
+                    <x-icon name="file-spreadsheet" class="size-4 text-emerald-500" />
+                    <span>Excel (.xlsx)</span>
+                </a>
+            @endif
             @if(auth()->user()?->hasAnyPermission(['users.view', 'users.manage']))
                 <a href="{{ route('admin.users.index') }}" class="btn-subtle text-xs">
                     <x-icon name="users" class="size-4 text-zinc-300" />

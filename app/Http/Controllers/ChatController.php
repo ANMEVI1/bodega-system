@@ -17,11 +17,19 @@ class ChatController extends Controller
         $message = trim($data['message']);
         $lower = mb_strtolower($message);
 
+        $user = $request->user();
+
         if (
             str_starts_with($lower, 'cliente ') ||
             str_starts_with($lower, 'cliente:') ||
             str_starts_with($lower, 'registrar cliente')
         ) {
+            if (! $user?->hasPermission('clients.manage')) {
+                return response()->json([
+                    'reply' => 'No tienes permiso para registrar clientes desde el asistente.',
+                ], 403);
+            }
+
             return $this->handleClientCommand($message);
         }
 
@@ -30,10 +38,22 @@ class ChatController extends Controller
             str_starts_with($lower, 'producto:') ||
             str_starts_with($lower, 'registrar producto')
         ) {
+            if (! $user?->hasPermission('products.manage')) {
+                return response()->json([
+                    'reply' => 'No tienes permiso para registrar productos desde el asistente.',
+                ], 403);
+            }
+
             return $this->handleProductCommand($message);
         }
 
         if (str_contains($lower, 'venta') || str_contains($lower, 'resumen')) {
+            if (! $user?->hasPermission('sales.view')) {
+                return response()->json([
+                    'reply' => 'No tienes permiso para consultar el resumen financiero de ventas.',
+                ], 403);
+            }
+
             return $this->handleSalesSummary();
         }
 

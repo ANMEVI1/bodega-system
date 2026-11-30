@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Support\InputGuard;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 
 class InventoryController extends Controller
@@ -40,22 +41,24 @@ class InventoryController extends Controller
 
         $products = $query->orderBy('stock', 'asc')->paginate(15)->withQueryString();
 
-        $categoryList = Category::where('active', true)->orderBy('name')->pluck('name')
-            ->merge(Product::query()->distinct()->pluck('category'))
-            ->filter()->unique()->values();
+        $categoryList = collect(Cache::remember('catalog:category_filter_names_v2', now()->addSeconds(30), static function (): array {
+            return Category::where('active', true)->orderBy('name')->pluck('name')
+                ->merge(Product::query()->distinct()->pluck('category'))
+                ->filter()->unique()->values()->all();
+        }));
 
-        $totalUnitsInStock = (float) (Product::where('active', true)->sum('stock') ?? 0);
-        $lowStockCount = Product::where('active', true)->where('stock', '>', 0)->whereColumn('stock', '<=', 'low_stock_at')->count();
-        $outOfStockCount = Product::where('active', true)->where('stock', '<=', 0)->count();
-        $totalInventoryCost = (float) (Product::where('active', true)->selectRaw('SUM(stock * cost) as total')->value('total') ?? 0);
+        $kpi = Product::query()
+            ->where('active', true)
+            ->selectRaw('COALESCE(SUM(stock), 0) as total_units, COALESCE(SUM(CASE WHEN stock > 0 AND stock <= low_stock_at THEN 1 ELSE 0 END), 0) as low_stock, COALESCE(SUM(CASE WHEN stock <= 0 THEN 1 ELSE 0 END), 0) as out_of_stock, COALESCE(SUM(stock * cost), 0) as total_cost')
+            ->first();
 
         return view('admin.inventory.index', [
             'products' => $products,
             'categories' => $categoryList,
-            'totalUnitsInStock' => $totalUnitsInStock,
-            'lowStockCount' => $lowStockCount,
-            'outOfStockCount' => $outOfStockCount,
-            'totalInventoryCost' => $totalInventoryCost,
+            'totalUnitsInStock' => (float) ($kpi->total_units ?? 0),
+            'lowStockCount' => (int) ($kpi->low_stock ?? 0),
+            'outOfStockCount' => (int) ($kpi->out_of_stock ?? 0),
+            'totalInventoryCost' => (float) ($kpi->total_cost ?? 0),
         ]);
     }
 }

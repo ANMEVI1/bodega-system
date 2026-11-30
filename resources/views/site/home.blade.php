@@ -1,10 +1,14 @@
 @extends('layouts.site')
 @section('content')
     @php
+        $inPreview = (bool) ($isPreview ?? false);
         $bannerSection = $sections['banner'];
         $hero = $sections['home']->active ? $sections['home'] : $bannerSection;
         $heroUrl = trim((string) ($hero->cta_url ?? '')) ?: '#productos';
         $heroExternal = preg_match('/^https?:\/\//i', $heroUrl) === 1;
+        $heroSecondaryLabel = $sections['home']->active ? trim((string) ($sections['home']->secondary_cta_label ?? '')) : '';
+        $heroSecondaryUrl = trim((string) ($sections['home']->secondary_cta_url ?? '')) ?: '#contacto';
+        $heroSecondaryExternal = preg_match('/^https?:\/\//i', $heroSecondaryUrl) === 1;
         $bannerUrl = trim((string) ($bannerSection->cta_url ?? '')) ?: '#productos';
         $bannerExternal = preg_match('/^https?:\/\//i', $bannerUrl) === 1;
         $featuredProduct = $products->first();
@@ -12,37 +16,39 @@
     @endphp
     <main class="relative z-10">
         {{-- 1. PORTADA EDITORIAL ASIMÉTRICA + LÁMINA INTERACTIVA DE LA BODEGA --}}
-        @if($sections['home']->active || $bannerSection->active)
-        <section data-hero-scene class="border-b border-[#192315]/14 bg-[#F4EFE4]/78">
-            <div class="mx-auto grid max-w-7xl items-start gap-10 px-5 pb-14 pt-10 sm:px-8 sm:pb-20 sm:pt-14 {{ $bannerSection->active ? 'lg:grid-cols-[1.08fr_.92fr] lg:gap-14' : 'max-w-4xl' }} lg:py-20">
+        @if($inPreview || $sections['home']->active || $bannerSection->active)
+        <section data-hero-scene data-preview-anchor="hero" class="border-b border-[#192315]/14 bg-[#F4EFE4]/78 {{ ! ($sections['home']->active || $bannerSection->active) ? 'hidden' : '' }}">
+            <div data-live-hero-grid class="mx-auto grid max-w-7xl items-start gap-10 px-5 pb-14 pt-10 sm:px-8 sm:pb-20 sm:pt-14 {{ $bannerSection->active ? 'lg:grid-cols-[1.08fr_.92fr] lg:gap-14' : 'max-w-4xl' }} lg:py-20">
                 {{-- Columna izquierda: Jerarquía tipográfica editorial --}}
                 <div class="flex flex-col justify-between pt-1">
                     <div>
-                        <p data-cinema-enter style="--enter-delay: 0" class="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A44A28]">
-                            Bodega Los Olivos · Atención diaria en tu barrio
+                        <p data-cinema-enter data-live-hero-eyebrow style="--enter-delay: 0" class="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A44A28]">
+                            {{ $hero->eyebrow ?: 'Bodega Los Olivos · Atención diaria en tu barrio' }}
                         </p>
 
-                        <h1 data-cinema-enter style="--enter-delay: 1"
+                        <h1 data-cinema-enter data-live-hero-title style="--enter-delay: 1"
                             class="font-editorial mt-5 max-w-2xl text-[2.85rem] font-medium leading-[0.98] tracking-tight text-[#192315] sm:text-[4rem] lg:text-[4.65rem]">
                             {{ $hero->title }}
                         </h1>
 
-                        @if($hero->content)
-                            <p data-cinema-enter style="--enter-delay: 2"
-                               class="mt-6 max-w-xl whitespace-pre-line text-base leading-[1.7] text-[#4C493E] sm:text-lg">
+                        @if($inPreview || $hero->content)
+                            <p data-cinema-enter data-live-hero-content style="--enter-delay: 2"
+                               class="mt-6 max-w-xl whitespace-pre-line text-base leading-[1.7] text-[#4C493E] sm:text-lg {{ $hero->content ? '' : 'hidden' }}">
                                 {{ $hero->content }}
                             </p>
                         @endif
 
                         <div data-cinema-enter style="--enter-delay: 3" class="mt-8 flex flex-wrap items-center gap-3.5">
-                            <a href="{{ $heroUrl }}" @if($heroExternal) target="_blank" rel="noopener noreferrer" @endif class="editorial-btn-primary">
-                                <span>{{ $hero->cta_label ?: 'Explorar catálogo' }}</span>
+                            <a href="{{ $heroUrl }}" data-live-hero-cta @if($heroExternal) target="_blank" rel="noopener noreferrer" @endif class="editorial-btn-primary">
+                                <span data-live-hero-cta-label>{{ $hero->cta_label ?: 'Explorar catálogo' }}</span>
                                 <x-icon name="{{ $heroExternal ? 'arrow-up-right' : 'arrow-right' }}" class="size-4" />
                             </a>
-                            <a href="#contacto" class="editorial-btn-secondary">
-                                <x-icon name="message" class="size-4 text-[#A44A28]" />
-                                <span>Hacer una consulta</span>
-                            </a>
+                            @if($inPreview || $heroSecondaryLabel !== '')
+                                <a href="{{ $heroSecondaryUrl }}" data-live-hero-secondary @if($heroSecondaryExternal) target="_blank" rel="noopener noreferrer" @endif class="editorial-btn-secondary {{ $heroSecondaryLabel !== '' ? '' : 'hidden' }}">
+                                    <x-icon name="message" class="size-4 text-[#A44A28]" />
+                                    <span data-live-hero-secondary-label>{{ $heroSecondaryLabel ?: 'Hacer una consulta' }}</span>
+                                </a>
+                            @endif
                         </div>
                     </div>
 
@@ -79,9 +85,9 @@
                     </dl>
                 </div>
 
-                @if($bannerSection->active)
+                @if($inPreview || $bannerSection->active)
                 @php
-                    $catalogPreviewPayload = $products->map(function ($p) {
+                    $catalogPreviewPayload = $inPreview ? [] : $products->map(function ($p) {
                         $low = (float) $p->stock <= (float) $p->low_stock_at;
                         return [
                             'name' => $p->name,
@@ -93,21 +99,28 @@
                         ];
                     })->values()->all();
                 @endphp
-                {{-- Columna derecha: Escena 3D interactiva (bodega-3d.glb + Three.js + respaldo fotográfico; sin filter blur activo para 60fps en modo expandido) --}}
-                <figure data-bodega-stage class="relative border border-[#192315]/18 bg-[#FAF7EF]">
+                {{-- Columna derecha: Escena 3D interactiva (bodega-3d.glb + Three.js + respaldo fotográfico; en ?preview=1 se muestra la lámina fotográfica instantánea sin montar WebGL pesado) --}}
+                <figure data-bodega-stage data-live-banner-figure class="relative border border-[#192315]/18 bg-[#FAF7EF] {{ $bannerSection->active ? '' : 'hidden' }}">
                     <div
                         data-bodega-viewport
-                        data-model-url="{{ asset('models/bodega-3d.glb') }}"
-                        data-bodega-catalog="{{ json_encode($catalogPreviewPayload) }}"
+                        @if(! $inPreview)
+                            data-model-url="{{ asset('models/bodega-3d.glb') }}"
+                            data-bodega-catalog="{{ json_encode($catalogPreviewPayload) }}"
+                        @endif
                         class="bodega-viewport relative aspect-5/4 w-full overflow-hidden bg-[#192315] sm:aspect-16/12"
                     >
                         <img
                             src="{{ asset('images/bodega-peru.jpg') }}"
                             alt="Interior de bodega peruana moderna con abarrotes, granos andinos, frutas frescas y pan del día"
+                            width="1376"
+                            height="768"
+                            fetchpriority="high"
+                            decoding="async"
                             draggable="false"
                             data-bodega-img
                             class="bodega-stage-media is-idle h-full w-full select-none object-cover transition-opacity duration-500"
                         >
+                        @if(! $inPreview)
                         <canvas
                             data-bodega-canvas
                             class="bodega-canvas-3d absolute inset-0 h-full w-full touch-none opacity-0 transition-opacity duration-500"
@@ -116,7 +129,7 @@
 
                         {{-- Estado de carga 3D (Spinner circular + progreso real .glb) & expand --}}
                         <div class="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-2">
-                            <div data-bodega-loading class="inline-flex min-w-42 flex-col gap-1.5 rounded-xs border border-[#FAF7EF]/25 bg-[#192315]/92 px-3 py-2 text-[10px] font-semibold text-[#F4EFE4] shadow-md">
+                            <div data-bodega-loading class="inline-flex min-w-42 flex-col gap-1.5 rounded-xs border border-[#FAF7EF]/25 bg-[#192315]/92 px-3 py-2 text-[10px] font-semibold text-[#F4EFE4] shadow-md transition-opacity duration-200">
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="inline-flex items-center gap-1.5">
                                         <svg class="editorial-spinner-ring size-3.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -148,25 +161,26 @@
 
                         {{-- Ficha flotante al hacer clic en un objeto 3D con Raycaster --}}
                         <div data-bodega-inspector class="pointer-events-none absolute inset-x-3 bottom-3 z-20 hidden max-w-sm"></div>
+                        @endif
                         <div class="pointer-events-none absolute inset-0 ring-1 ring-inset ring-black/10"></div>
                     </div>
 
                     {{-- Pie de escena + selector directo de cámaras fuera del encuadre --}}
                     <figcaption class="border-t border-[#192315]/14 bg-[#FAF7EF] px-4 py-3.5 sm:px-5">
                         <div class="flex flex-wrap items-center justify-between gap-2">
-                            <span class="font-editorial text-base font-medium text-[#192315]">
+                            <span data-live-banner-title class="font-editorial text-base font-medium text-[#192315]">
                                 {{ $bannerSection->title }}
                             </span>
                             <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#595548]">
                                 <svg class="size-3 shrink-0 text-[#A44A28]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/>
                                 </svg>
-                                <span data-bodega-hint>Mueve o arrastra la escena</span>
+                                <span data-bodega-hint data-live-banner-eyebrow>{{ $bannerSection->eyebrow ?: 'Mueve o arrastra la escena' }}</span>
                             </span>
                         </div>
 
-                        @if($bannerSection->content)
-                            <p class="mt-1.5 text-xs leading-5 text-[#595548]">{{ $bannerSection->content }}</p>
+                        @if($inPreview || $bannerSection->content)
+                            <p data-live-banner-content class="mt-1.5 text-xs leading-5 text-[#595548] {{ $bannerSection->content ? '' : 'hidden' }}">{{ $bannerSection->content }}</p>
                         @endif
 
                         <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#192315]/10 pt-2.5">
@@ -188,9 +202,9 @@
                                 @endforeach
                             </div>
 
-                            @if($sections['home']->active && filled($bannerSection->cta_label))
-                                <a href="{{ $bannerUrl }}" @if($bannerExternal) target="_blank" rel="noopener noreferrer" @endif class="inline-flex items-center gap-1 border-b border-[#192315]/35 pb-0.5 text-[11px] font-semibold text-[#192315] transition-colors hover:border-[#A44A28] hover:text-[#A44A28]">
-                                    <span>{{ $bannerSection->cta_label }}</span>
+                            @if($inPreview || ($sections['home']->active && filled($bannerSection->cta_label)))
+                                <a href="{{ $bannerUrl }}" data-live-banner-cta @if($bannerExternal) target="_blank" rel="noopener noreferrer" @endif class="inline-flex items-center gap-1 border-b border-[#192315]/35 pb-0.5 text-[11px] font-semibold text-[#192315] transition-colors hover:border-[#A44A28] hover:text-[#A44A28] {{ $sections['home']->active && filled($bannerSection->cta_label) ? '' : 'hidden' }}">
+                                    <span data-live-banner-cta-label>{{ $bannerSection->cta_label }}</span>
                                     <x-icon name="arrow-up-right" class="size-3" />
                                 </a>
                             @endif
@@ -203,18 +217,21 @@
         @endif
 
         {{-- 2. IDENTIDAD Y OFICIO DE BARRIO (Pliego editorial con filetes) --}}
-        @if($sections['about']->active)
-        <section id="nosotros" class="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:py-24">
+        @if($inPreview || $sections['about']->active)
+        <section id="nosotros" data-preview-anchor="about" data-live-section="about" class="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:py-24 {{ $sections['about']->active ? '' : 'hidden' }}">
             <div class="grid gap-10 lg:grid-cols-[.82fr_1.18fr] lg:gap-16" data-reveal>
                 <div>
-                    <p class="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A44A28]">01 · Sobre nosotros</p>
-                    <h2 class="font-editorial mt-4 text-4xl font-medium leading-[1.08] tracking-tight text-[#192315] sm:text-5xl">
+                    <p data-live-about-eyebrow class="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A44A28]">{{ $sections['about']->eyebrow ?: '01 · Sobre nosotros' }}</p>
+                    <h2 data-live-about-title class="font-editorial mt-4 text-4xl font-medium leading-[1.08] tracking-tight text-[#192315] sm:text-5xl">
                         {{ $sections['about']->title }}
                     </h2>
+                    @if($inPreview || $sections['about']->subtitle)
+                        <p data-live-about-subtitle class="mt-4 max-w-sm text-sm leading-6 text-[#595548] {{ $sections['about']->subtitle ? '' : 'hidden' }}">{{ $sections['about']->subtitle }}</p>
+                    @endif
                 </div>
 
                 <div class="flex flex-col justify-center">
-                    <p class="whitespace-pre-line font-editorial text-xl leading-[1.68] text-[#2D3327] sm:text-[1.35rem]">
+                    <p data-live-about-content class="whitespace-pre-line font-editorial text-xl leading-[1.68] text-[#2D3327] sm:text-[1.35rem]">
                         {{ $sections['about']->content }}
                     </p>
                 </div>
@@ -349,6 +366,8 @@
                     <img
                         src="{{ asset('images/bodega-peru.jpg') }}"
                         alt=""
+                        loading="lazy"
+                        decoding="async"
                         class="h-full w-full object-cover opacity-20"
                     >
                 </div>
@@ -365,22 +384,33 @@
                 </div>
 
                 @if($featuredProduct)
+                    @php
+                        $featuredSku = $featuredProduct->sku ?: 'SIN-SKU';
+                        $featuredPriceText = 'S/ '.number_format((float) $featuredProduct->selling_price, 2);
+                        $featuredWaMsg = "Hola Bodega Los Olivos, quiero pedir el producto: {$featuredProduct->name} (SKU: {$featuredSku}) - Precio: {$featuredPriceText} por {$featuredProduct->unit}. ¿Tienen disponibilidad para coordinar mi pedido?";
+                        $featuredWaHref = $whatsappDigits ? 'https://wa.me/'.$whatsappDigits.'?text='.rawurlencode($featuredWaMsg) : '#contacto';
+                    @endphp
                     <aside data-reveal style="--stagger: 1" class="border border-[#F4EFE4]/20 bg-[#FAF7EF] p-6 text-[#192315] sm:p-7">
                         <div class="flex items-center justify-between gap-2 border-b border-[#192315]/12 pb-3">
                             <span class="text-[10px] font-bold uppercase tracking-[0.18em] text-[#A44A28]">Selección recomendada</span>
                             <span class="font-mono-num text-[11px] font-semibold text-[#263822]">{{ number_format((float) $featuredProduct->stock, 0) }} {{ $featuredProduct->unit }} disp.</span>
                         </div>
-                        <p class="mt-4 text-[10px] font-bold uppercase tracking-[0.16em] text-[#595548]">{{ $featuredProduct->category }}</p>
+                        <p class="mt-4 text-[10px] font-bold uppercase tracking-[0.16em] text-[#595548]">{{ $featuredProduct->category }} · <span class="font-mono-num">{{ $featuredSku }}</span></p>
                         <h3 class="font-editorial mt-1 text-2xl font-medium text-[#192315]">{{ $featuredProduct->name }}</h3>
                         <div class="mt-5 flex items-end justify-between gap-4 border-t border-[#192315]/12 pt-4">
                             <div>
                                 <span class="block text-[10px] uppercase tracking-[0.14em] text-[#595548]">Precio en tienda</span>
-                                <span class="font-mono-num text-2xl font-semibold text-[#192315]">S/ {{ number_format((float) $featuredProduct->selling_price, 2) }}</span>
+                                <span class="font-mono-num text-2xl font-semibold text-[#192315]">{{ $featuredPriceText }}</span>
                             </div>
-                            <button type="button" data-inquire-product="{{ $featuredProduct->name }}" class="editorial-btn-primary">
+                            <a href="{{ $featuredWaHref }}"
+                               @if($whatsappDigits) target="_blank" rel="noopener noreferrer" @endif
+                               data-whatsapp-order
+                               data-wa-message="{{ $featuredWaMsg }}"
+                               @if(! $whatsappDigits) data-inquire-product="{{ $featuredProduct->name }}" data-product-sku="{{ $featuredSku }}" @endif
+                               class="editorial-btn-primary">
                                 <span>Pedir</span>
                                 <x-icon name="arrow-up-right" class="size-3.5" />
-                            </button>
+                            </a>
                         </div>
                     </aside>
                 @else
@@ -397,34 +427,130 @@
             </div>
         </section>
 
-        {{-- 4. CATÁLOGO VIVO (Retícula limpia de despensa) --}}
-        <section id="productos" class="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:py-24">
-            <div class="flex flex-wrap items-end justify-between gap-6 border-b border-[#192315]/14 pb-8" data-reveal>
-                <div>
-                    <h2 class="font-editorial text-4xl font-medium tracking-tight text-[#192315] sm:text-5xl">
-                        Un vistazo a <span class="italic text-[#A44A28]">nuestra despensa</span>
-                    </h2>
-                    <p class="mt-2.5 text-sm text-[#595548]">
-                        Precios claros actualizados directamente desde tienda. Selecciona un artículo para pedirlo por mensaje.
-                    </p>
+        {{-- 4. CATÁLOGO VIVO (Retícula limpia de despensa con buscador y paginación) --}}
+        @php
+            $catalogPerPage = (int) ($catalogPerPage ?? 8);
+            $catalogPage = (int) ($catalogPage ?? 1);
+            $catalogQuery = (string) ($catalogQuery ?? '');
+            $catalogCategory = (string) ($catalogCategory ?? 'all');
+            $pagedProducts = $pagedProducts ?? $products->forPage($catalogPage, $catalogPerPage)->values();
+            $catalogTotalFiltered = (int) ($catalogTotalFiltered ?? $products->count());
+            $catalogTotalPages = (int) ($catalogTotalPages ?? max(1, (int) ceil($catalogTotalFiltered / $catalogPerPage)));
+            $rangeStart = $catalogTotalFiltered > 0 ? (($catalogPage - 1) * $catalogPerPage) + 1 : 0;
+            $rangeEnd = min($catalogTotalFiltered, $catalogPage * $catalogPerPage);
+            $hasCatalogContent = $products->isNotEmpty() || (isset($categories) && $categories->isNotEmpty());
+            $isCategorySoldOut = $pagedProducts->isEmpty() && $catalogQuery === '' && $catalogCategory !== 'all';
+            $emptyCategoryWaMsg = $catalogCategory !== 'all'
+                ? "Hola Bodega Los Olivos, quisiera consultar cuándo tendrán disponibilidad en la categoría {$catalogCategory}."
+                : 'Hola Bodega Los Olivos, quisiera consultar disponibilidad de productos del día.';
+            $emptyCategoryWaHref = $whatsappDigits ? 'https://wa.me/'.$whatsappDigits.'?text='.rawurlencode($emptyCategoryWaMsg) : '#contacto';
+            $catalogJsonPayload = $products->values()->map(static function ($p, int $idx): array {
+                return [
+                    'idx' => $idx + 1,
+                    'n' => (string) $p->name,
+                    's' => (string) ($p->sku ?: 'SIN-SKU'),
+                    'c' => (string) ($p->category ?: 'Despensa'),
+                    'u' => (string) ($p->unit ?: 'unidad'),
+                    'p' => 'S/ '.number_format((float) $p->selling_price, 2),
+                    'l' => (float) $p->stock <= (float) $p->low_stock_at,
+                    'i' => $p->image_url,
+                ];
+            })->all();
+        @endphp
+        <section id="productos"
+                 data-preview-anchor="catalog"
+                 data-catalog-root
+                 data-per-page="{{ $catalogPerPage }}"
+                 data-initial-page="{{ $catalogPage }}"
+                 data-initial-category="{{ $catalogCategory }}"
+                 data-initial-query="{{ $catalogQuery }}"
+                 data-whatsapp-digits="{{ $whatsappDigits ?? '' }}"
+                 data-in-preview="{{ $inPreview ? '1' : '0' }}"
+                 class="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:py-24">
+            <div class="border-b border-[#192315]/14 pb-8" data-reveal>
+                <div class="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+                    <div>
+                        <h2 class="font-editorial text-4xl font-medium tracking-tight text-[#192315] sm:text-5xl">
+                            Un vistazo a <span class="italic text-[#A44A28]">nuestra despensa</span>
+                        </h2>
+                        <p class="mt-2.5 text-sm text-[#595548]">
+                            Precios claros actualizados directamente desde tienda. Toca una tarjeta para ver su foto o pídelo directo por WhatsApp.
+                        </p>
+                    </div>
+
+                    @if($hasCatalogContent)
+                        <form method="GET"
+                              action="{{ route('home') }}#productos"
+                              data-catalog-search-form
+                              role="search"
+                              class="w-full lg:max-w-md">
+                            <input type="hidden" name="cat" value="{{ $catalogCategory }}" data-catalog-hidden-cat>
+                            <label for="catalog-search-input" class="sr-only">Buscar productos en la despensa</label>
+                            <div class="catalog-search-wrap">
+                                <x-icon name="search" class="size-4 shrink-0 text-[#595548]" />
+                                <input
+                                    id="catalog-search-input"
+                                    type="search"
+                                    name="q"
+                                    value="{{ $catalogQuery }}"
+                                    data-catalog-search
+                                    autocomplete="off"
+                                    maxlength="80"
+                                    placeholder="Buscar producto, categoría o SKU (ej. arroz, café, ABR-002)…"
+                                    class="catalog-search-input"
+                                >
+                                <button
+                                    type="button"
+                                    data-catalog-search-clear
+                                    aria-label="Limpiar búsqueda"
+                                    title="Limpiar búsqueda"
+                                    class="catalog-search-clear {{ $catalogQuery === '' ? 'hidden' : '' }}"
+                                >
+                                    <x-icon name="x" class="size-3.5" />
+                                </button>
+                                <button
+                                    type="submit"
+                                    class="shrink-0 rounded-xs bg-[#192315] px-3 py-1.5 text-[11px] font-semibold text-[#F4EFE4] transition-colors hover:bg-[#263822]"
+                                >
+                                    Buscar
+                                </button>
+                            </div>
+                        </form>
+                    @endif
                 </div>
 
-                @if(isset($categories) && $categories->count() > 1)
-                    <div class="flex flex-wrap gap-2" role="group" aria-label="Filtrar por categoría">
-                        <button type="button" data-category-filter="all" aria-pressed="true" class="px-4 py-1.5 text-xs font-semibold">
-                            Todos
-                        </button>
-                        @foreach($categories as $category)
-                            <button type="button" data-category-filter="{{ $category }}" aria-pressed="false" class="px-4 py-1.5 text-xs font-semibold">
-                                {{ $category }}
-                            </button>
-                        @endforeach
+                @if($hasCatalogContent)
+                    <div class="mt-6 flex flex-wrap items-center justify-between gap-4">
+                        @if(isset($categories) && $categories->isNotEmpty())
+                            <div class="flex flex-wrap gap-2" role="group" aria-label="Filtrar por categoría">
+                                <button type="button" data-category-filter="all" aria-pressed="{{ $catalogCategory === 'all' ? 'true' : 'false' }}" class="px-4 py-1.5 text-xs font-semibold">
+                                    Todos
+                                </button>
+                                @foreach($categories as $category)
+                                    <button type="button" data-category-filter="{{ $category }}" aria-pressed="{{ $catalogCategory === $category ? 'true' : 'false' }}" class="px-4 py-1.5 text-xs font-semibold">
+                                        {{ $category }}
+                                    </button>
+                                @endforeach
+                            </div>
+                        @endif
+
+                        <p data-catalog-summary class="font-mono-num text-[11px] font-semibold text-[#595548]" aria-live="polite">
+                            @if($catalogTotalFiltered > 0)
+                                Mostrando {{ $rangeStart }}–{{ $rangeEnd }} de {{ $catalogTotalFiltered }} {{ $catalogTotalFiltered === 1 ? 'producto' : 'productos' }}
+                            @elseif($isCategorySoldOut)
+                                {{ $catalogCategory }} · Agotado por el momento
+                            @elseif($catalogQuery !== '')
+                                Sin resultados para «{{ $catalogQuery }}»
+                            @else
+                                Despensa en reposición
+                            @endif
+                        </p>
                     </div>
                 @endif
             </div>
 
-            @if($products->isNotEmpty())
-                {{-- Skeleton loader mostrado brevemente al filtrar categorías --}}
+            @if($hasCatalogContent)
+                {{-- Skeleton loader mostrado brevemente al filtrar o cambiar de página --}}
                 <div data-catalog-skeleton class="mt-10 hidden gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-hidden="true">
                     @for($s = 0; $s < 4; $s++)
                         <div class="flex flex-col justify-between rounded-xs border border-[#192315]/14 bg-[#FAF7EF] p-6">
@@ -447,42 +573,139 @@
                     @endfor
                 </div>
 
-                <div data-catalog-grid class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    @foreach($products as $product)
-                        @php
-                            $isLow = (float) $product->stock <= (float) $product->low_stock_at;
-                        @endphp
-                        <article data-reveal data-product-card data-category="{{ $product->category }}"
-                                 style="--stagger: {{ $loop->index % 4 }}"
-                                 class="group flex flex-col justify-between rounded-xs border border-[#192315]/16 bg-[#FAF7EF] p-6 transition-colors duration-200 hover:border-[#192315]/40 hover:bg-white">
-                            <div>
-                                <div class="flex items-center justify-between gap-3 border-b border-[#192315]/10 pb-3">
-                                    <span class="font-mono-num text-xs font-semibold text-[#595548]">
-                                        {{ str_pad((string) ($loop->index + 1), 2, '0', STR_PAD_LEFT) }}
-                                    </span>
-                                    <span class="text-[11px] font-semibold {{ $isLow ? 'text-[#A44A28]' : 'text-[#263822]' }}">
-                                        {{ $isLow ? 'Últimas unidades' : 'En stock' }}
-                                    </span>
-                                </div>
-
-                                <p class="mt-5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#595548]">{{ $product->category }}</p>
-                                <h3 class="font-editorial mt-1.5 text-xl font-medium leading-snug text-[#192315]">{{ $product->name }}</h3>
-                            </div>
-
-                            <div class="mt-8 flex items-end justify-between border-t border-[#192315]/12 pt-4">
-                                <div>
-                                    <p class="font-mono-num text-xl font-semibold text-[#192315]">S/ {{ number_format((float) $product->selling_price, 2) }}</p>
-                                    <p class="mt-0.5 text-[11px] text-[#595548]">por {{ $product->unit }}</p>
-                                </div>
-                                <button type="button" data-inquire-product="{{ $product->name }}"
-                                    class="inline-flex min-h-9.5 items-center gap-1.5 rounded-xs border border-[#192315] bg-transparent px-3.5 py-1.5 text-xs font-semibold text-[#192315] transition-colors hover:bg-[#192315] hover:text-[#F4EFE4]">
-                                    <span>Pedir</span>
-                                    <x-icon name="arrow-up-right" class="size-3.5" />
-                                </button>
-                            </div>
-                        </article>
-                    @endforeach
+                <svg class="hidden" aria-hidden="true"><defs><symbol id="pf-i-img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol><symbol id="pf-i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol><symbol id="pf-i-wa" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></symbol></defs></svg>
+                <div data-catalog-grid class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 {{ $pagedProducts->isEmpty() ? 'hidden' : '' }}">
+@foreach($pagedProducts as $product)
+@php
+    $isLow = (float) $product->stock <= (float) $product->low_stock_at;
+    $skuText = $product->sku ?: 'SIN-SKU';
+    $priceFormatted = 'S/ '.number_format((float) $product->selling_price, 2);
+    $waMessage = "Hola Bodega Los Olivos, quiero pedir el producto: {$product->name} (SKU: {$skuText}) - Precio: {$priceFormatted} por {$product->unit}. ¿Tienen disponibilidad para coordinar mi pedido?";
+    $waHref = $whatsappDigits ? 'https://wa.me/'.$whatsappDigits.'?text='.rawurlencode($waMessage) : '#contacto';
+    $cardNumber = (($catalogPage - 1) * $catalogPerPage) + $loop->index + 1;
+@endphp
+<article data-reveal data-product-card data-flip-card data-category="{{ $product->category }}" @if($inPreview) data-wa-message="{{ $waMessage }}" @endif tabindex="0" role="button" aria-expanded="false" aria-label="Ver fotografía de {{ $product->name }} ({{ $skuText }})" style="--stagger:{{ $loop->index % 4 }}" class="product-flip-card group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A44A28]">
+<div class="product-flip-inner">
+<div class="product-flip-face product-flip-front">
+<div>
+<div class="pf-top">
+<span class="font-mono-num text-xs font-semibold text-[#595548]">{{ str_pad((string) $cardNumber, 2, '0', STR_PAD_LEFT) }}</span>
+<span class="text-[11px] font-semibold {{ $isLow ? 'text-[#A44A28]' : 'text-[#263822]' }}">{{ $isLow ? 'Últimas unidades' : 'En stock' }}</span>
+</div>
+<div class="pf-meta">
+<p class="text-[10px] font-bold uppercase tracking-[0.16em] text-[#595548]">{{ $product->category }}</p>
+<span class="font-mono-num text-[10px] font-semibold text-[#595548]/80">{{ $skuText }}</span>
+</div>
+<h3 class="font-editorial mt-1.5 text-xl font-medium leading-snug text-[#192315]">{{ $product->name }}</h3>
+<p class="pf-hint"><svg class="size-3.5" aria-hidden="true"><use href="#pf-i-img"/></svg><span>Toca la tarjeta para ver foto</span></p>
+</div>
+<div class="pf-foot">
+<div>
+<p class="font-mono-num text-xl font-semibold text-[#192315]">{{ $priceFormatted }}</p>
+<p class="mt-0.5 text-[11px] text-[#595548]">por {{ $product->unit }}</p>
+</div>
+<a href="{{ $waHref }}" @if($whatsappDigits) target="_blank" rel="noopener noreferrer" @endif data-whatsapp-order data-no-flip @if(! $whatsappDigits) data-inquire-product="{{ $product->name }}" data-product-sku="{{ $skuText }}" @endif class="pf-btn-front"><span>Pedir</span><svg class="size-3.5" aria-hidden="true"><use href="#pf-i-ext"/></svg></a>
+</div>
+</div>
+<div class="product-flip-face product-flip-back">
+<div class="pf-img-wrap">
+<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-flip-src="{{ $product->image_url }}" alt="{{ $product->name }}" width="480" height="480" decoding="async" class="pf-img">
+<span class="pf-badge-sku font-mono-num">SKU: {{ $skuText }}</span>
+<span class="pf-badge-back">Volver ↺</span>
+</div>
+<div class="pf-back-foot">
+<div class="min-w-0">
+<p class="truncate font-editorial text-sm font-semibold text-[#192315]">{{ $product->name }}</p>
+<p class="font-mono-num text-xs font-bold text-[#263822]">{{ $priceFormatted }} <span class="font-sans text-[10px] font-normal text-[#595548]">/ {{ $product->unit }}</span></p>
+</div>
+<a href="{{ $waHref }}" @if($whatsappDigits) target="_blank" rel="noopener noreferrer" @endif data-whatsapp-order data-no-flip @if(! $whatsappDigits) data-inquire-product="{{ $product->name }}" data-product-sku="{{ $skuText }}" @endif class="pf-btn-back"><svg class="size-3.5 text-[#EAE3D2]" aria-hidden="true"><use href="#pf-i-wa"/></svg><span>Pedir</span><svg class="size-3" aria-hidden="true"><use href="#pf-i-ext"/></svg></a>
+</div>
+</div>
+</div>
+</article>
+@endforeach
                 </div>
+
+                {{-- Estado vacío: categoría temporalmente agotada o búsqueda sin coincidencias --}}
+                <div data-catalog-empty class="mt-10 flex flex-col items-start justify-between gap-5 border border-[#192315]/16 bg-[#FAF7EF] p-8 sm:flex-row sm:items-center {{ $pagedProducts->isEmpty() ? '' : 'hidden' }}">
+                    <div>
+                        <p data-catalog-empty-eyebrow class="text-[10px] font-bold uppercase tracking-[0.18em] text-[#A44A28]">
+                            @if($isCategorySoldOut)
+                                {{ $catalogCategory }} · Disponibilidad temporal
+                            @elseif($catalogQuery !== '')
+                                Sin coincidencias
+                            @else
+                                Disponibilidad temporal
+                            @endif
+                        </p>
+                        <h3 data-catalog-empty-title class="font-editorial mt-1 text-2xl font-medium text-[#192315]">
+                            @if($isCategorySoldOut)
+                                Por el momento esta categoría está agotada
+                            @elseif($catalogQuery !== '')
+                                No encontramos productos para «{{ $catalogQuery }}»
+                            @else
+                                Por el momento estos productos están agotados
+                            @endif
+                        </h3>
+                        <p data-catalog-empty-desc class="mt-1.5 max-w-xl text-sm text-[#595548]">
+                            @if($isCategorySoldOut)
+                                Este producto por el momento está agotado. Estamos reponiendo el stock en «{{ $catalogCategory }}»; puedes consultar disponibilidad por WhatsApp o revisar el resto de nuestra despensa.
+                            @elseif($catalogQuery !== '')
+                                Prueba con otro nombre, categoría o código SKU, o explora toda la despensa disponible.
+                            @else
+                                Este producto por el momento está agotado. Escríbenos directamente y te confirmamos reposición y precios del día al instante.
+                            @endif
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <a href="{{ $emptyCategoryWaHref }}"
+                           @if($whatsappDigits) target="_blank" rel="noopener noreferrer" @endif
+                           data-catalog-empty-wa
+                           class="editorial-btn-secondary shrink-0 {{ ($isCategorySoldOut || ($pagedProducts->isEmpty() && $catalogQuery === '')) ? '' : 'hidden' }}">
+                            <x-icon name="whatsapp" class="size-4 text-[#263822]" />
+                            <span>Consultar reposición</span>
+                        </a>
+                        <button type="button" data-catalog-reset class="editorial-btn-primary shrink-0 {{ $products->isEmpty() ? 'hidden' : '' }}">
+                            Ver todos los productos
+                        </button>
+                    </div>
+                </div>
+
+                {{-- Paginación editorial para mantener el Home ligero y ordenado --}}
+                <nav data-catalog-pagination
+                     aria-label="Paginación del catálogo"
+                     class="mt-10 flex flex-col items-center justify-between gap-4 border-t border-[#192315]/14 pt-6 sm:flex-row {{ $catalogTotalPages <= 1 ? 'hidden' : '' }}">
+                    <p data-catalog-page-meta class="font-mono-num text-xs font-semibold text-[#595548]">
+                        Página {{ $catalogPage }} de {{ $catalogTotalPages }} · {{ $catalogTotalFiltered }} {{ $catalogTotalFiltered === 1 ? 'producto' : 'productos' }}
+                    </p>
+                    <div data-catalog-page-controls class="flex flex-wrap items-center justify-center gap-1.5">
+                        <a href="{{ route('home', array_filter(['q' => $catalogQuery ?: null, 'cat' => $catalogCategory !== 'all' ? $catalogCategory : null, 'page' => max(1, $catalogPage - 1)])) }}#productos"
+                           data-catalog-page-btn="prev"
+                           data-page-target="{{ max(1, $catalogPage - 1) }}"
+                           aria-disabled="{{ $catalogPage <= 1 ? 'true' : 'false' }}"
+                           class="catalog-page-btn">
+                            ← Anterior
+                        </a>
+                        @for($p = 1; $p <= $catalogTotalPages; $p++)
+                            <a href="{{ route('home', array_filter(['q' => $catalogQuery ?: null, 'cat' => $catalogCategory !== 'all' ? $catalogCategory : null, 'page' => $p])) }}#productos"
+                               data-catalog-page-btn="{{ $p }}"
+                               data-page-target="{{ $p }}"
+                               @if($p === $catalogPage) aria-current="page" @endif
+                               class="catalog-page-btn font-mono-num">
+                                {{ $p }}
+                            </a>
+                        @endfor
+                        <a href="{{ route('home', array_filter(['q' => $catalogQuery ?: null, 'cat' => $catalogCategory !== 'all' ? $catalogCategory : null, 'page' => min($catalogTotalPages, $catalogPage + 1)])) }}#productos"
+                           data-catalog-page-btn="next"
+                           data-page-target="{{ min($catalogTotalPages, $catalogPage + 1) }}"
+                           aria-disabled="{{ $catalogPage >= $catalogTotalPages ? 'true' : 'false' }}"
+                           class="catalog-page-btn">
+                            Siguiente →
+                        </a>
+                    </div>
+                </nav>
+
+                <script type="application/json" data-catalog-json>{!! json_encode($catalogJsonPayload, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP) !!}</script>
             @else
                 <div class="mt-10 flex flex-col items-start justify-between gap-5 border border-[#192315]/16 bg-[#FAF7EF] p-8 sm:flex-row sm:items-center" data-reveal>
                     <div>
@@ -495,7 +718,7 @@
         </section>
 
         {{-- 5. PREGUNTAS FRECUENTES (Filetes editoriales en arena cálida) --}}
-        @if($sections['faq']->active)
+        @if($inPreview || $sections['faq']->active)
             @php
                 $faqLines = collect(preg_split('/\r\n|\r|\n/', (string) $sections['faq']->content))
                     ->map(fn ($line) => trim($line))
@@ -507,12 +730,12 @@
                     return null;
                 })->filter()->values();
             @endphp
-            <section id="preguntas" class="border-y border-[#192315]/14 bg-[#EAE3D2]">
+            <section id="preguntas" data-preview-anchor="faq" data-live-section="faq" class="border-y border-[#192315]/14 bg-[#EAE3D2] {{ $sections['faq']->active ? '' : 'hidden' }}">
                 <div class="mx-auto grid max-w-7xl gap-12 px-5 py-20 sm:px-8 lg:grid-cols-[.82fr_1.18fr] lg:py-24">
                     <div data-reveal>
-                        <p class="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A44A28]">03 · Orientación</p>
-                        <h2 class="font-editorial mt-3 text-4xl font-medium tracking-tight text-[#192315] sm:text-5xl">{{ $sections['faq']->title }}</h2>
-                        <p class="mt-4 max-w-sm text-sm leading-7 text-[#4C493E]">Respuestas claras sobre horarios, reservas y coordinación directa en tu barrio.</p>
+                        <p data-live-faq-eyebrow class="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A44A28]">{{ $sections['faq']->eyebrow ?: '03 · Orientación' }}</p>
+                        <h2 data-live-faq-title class="font-editorial mt-3 text-4xl font-medium tracking-tight text-[#192315] sm:text-5xl">{{ $sections['faq']->title }}</h2>
+                        <p data-live-faq-subtitle class="mt-4 max-w-sm text-sm leading-7 text-[#4C493E]">{{ $sections['faq']->subtitle ?: 'Respuestas claras sobre horarios, reservas y coordinación directa en tu barrio.' }}</p>
 
                         <ul class="mt-8 divide-y divide-[#192315]/12 border-y border-[#192315]/12">
                             @foreach([
@@ -529,7 +752,7 @@
                     </div>
 
                     @if($faqItems->isNotEmpty())
-                        <div class="divide-y divide-[#192315]/14 border-y border-[#192315]/14" data-reveal style="--stagger: 1">
+                        <div data-live-faq-list class="divide-y divide-[#192315]/14 border-y border-[#192315]/14" data-reveal style="--stagger: 1">
                             @foreach($faqItems as $item)
                                 <div class="faq-item transition-colors" data-open="{{ $loop->first ? 'true' : 'false' }}">
                                     <button type="button" data-faq-trigger aria-expanded="{{ $loop->first ? 'true' : 'false' }}"
@@ -548,7 +771,7 @@
                             @endforeach
                         </div>
                     @else
-                        <div class="border border-[#192315]/16 bg-[#FAF7EF] p-7" data-reveal>
+                        <div data-live-faq-list class="border border-[#192315]/16 bg-[#FAF7EF] p-7" data-reveal>
                             <p class="whitespace-pre-line text-sm leading-8 text-[#4C493E]">{{ $sections['faq']->content }}</p>
                         </div>
                     @endif
@@ -557,22 +780,25 @@
         @endif
 
         {{-- 6. NOTA DE PEDIDO Y CONTACTO DIRECTO --}}
-        @if($sections['contact']->active)
-        <section id="contacto" class="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:py-24">
+        @if($inPreview || $sections['contact']->active)
+        <section id="contacto" data-preview-anchor="contact" data-live-section="contact" class="mx-auto max-w-7xl px-5 py-20 sm:px-8 lg:py-24 {{ $sections['contact']->active ? '' : 'hidden' }}">
             <div class="grid items-start gap-12 lg:grid-cols-[.9fr_1.1fr] lg:gap-16">
                 <div data-reveal>
-                    <p class="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A44A28]">04 · Contacto directo</p>
-                    <h2 class="font-editorial mt-3 text-4xl font-medium tracking-tight text-[#192315] sm:text-5xl">{{ $sections['contact']->title }}</h2>
-                    <p class="mt-5 max-w-md whitespace-pre-line text-base leading-7 text-[#4C493E]">{{ $sections['contact']->content }}</p>
+                    <p data-live-contact-eyebrow class="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A44A28]">{{ $sections['contact']->eyebrow ?: '04 · Contacto directo' }}</p>
+                    <h2 data-live-contact-title class="font-editorial mt-3 text-4xl font-medium tracking-tight text-[#192315] sm:text-5xl">{{ $sections['contact']->title }}</h2>
+                    @if($inPreview || $sections['contact']->subtitle)
+                        <p data-live-contact-subtitle class="mt-3 text-xs font-semibold tracking-wide text-[#263822] {{ $sections['contact']->subtitle ? '' : 'hidden' }}">{{ $sections['contact']->subtitle }}</p>
+                    @endif
+                    <p data-live-contact-content class="mt-4 max-w-md whitespace-pre-line text-base leading-7 text-[#4C493E]">{{ $sections['contact']->content }}</p>
 
-                    @if($whatsappDigits)
-                        <div class="mt-8 flex flex-wrap items-center gap-4 border-t border-[#192315]/14 pt-6">
-                            <a href="https://wa.me/{{ $whatsappDigits }}" target="_blank" rel="noopener" class="editorial-btn-primary">
+                    @if($inPreview || $whatsappDigits)
+                        <div data-live-contact-wa-wrap class="mt-8 flex flex-wrap items-center gap-4 border-t border-[#192315]/14 pt-6 {{ $whatsappDigits ? '' : 'hidden' }}">
+                            <a data-live-contact-wa-link href="{{ $whatsappDigits ? 'https://wa.me/'.$whatsappDigits : '#contacto' }}" target="_blank" rel="noopener" class="editorial-btn-primary">
                                 <x-icon name="whatsapp" class="size-4" />
                                 <span>Escríbenos por WhatsApp</span>
                                 <x-icon name="arrow-up-right" class="size-4" />
                             </a>
-                            <span class="font-mono-num text-xs font-semibold text-[#595548]">+{{ $whatsappDigits }}</span>
+                            <span data-live-contact-wa-digits class="font-mono-num text-xs font-semibold text-[#595548]">{{ $whatsappDigits ? '+'.$whatsappDigits : '' }}</span>
                         </div>
                     @endif
                 </div>
@@ -628,7 +854,7 @@
                         <p role="alert" class="rounded-xs border border-[#A44A28]/40 bg-[#A44A28]/10 px-3.5 py-2.5 text-xs font-semibold text-[#7A3217]">{{ $errors->first() }}</p>
                     @endif
                     <button type="submit" data-contact-submit class="editorial-btn-primary mt-1 w-full sm:w-fit disabled:cursor-not-allowed disabled:opacity-75">
-                        <span data-submit-label>{{ $sections['contact']->cta_label ?: 'Enviar consulta' }}</span>
+                        <span data-submit-label data-live-contact-cta>{{ $sections['contact']->cta_label ?: 'Enviar consulta' }}</span>
                         <span data-submit-icon><x-icon name="send" class="size-4" /></span>
                         <svg data-submit-spinner class="editorial-spinner-ring hidden size-4 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <circle cx="12" cy="12" r="9.5" stroke="rgba(244,239,228,0.28)" stroke-width="2.4" />
@@ -650,6 +876,7 @@
             'YAPE, PLIN Y TARJETAS SIN RECARGO · TU BODEGA DE BARRIO',
         ];
     @endphp
+    @if(! $inPreview)
     <div aria-label="Cinta interactiva Bodega Los Olivos"
          data-ribbon-type
          data-ribbon-phrases='@json($ribbonPhrases)'
@@ -680,4 +907,239 @@
         </div>
         <p class="sr-only">{{ implode(' — ', $ribbonPhrases) }}</p>
     </div>
+    @endif
+
+    @if($inPreview)
+        <script>
+            (function () {
+                const safeHref = (url, fallback) => {
+                    const raw = String(url || '').trim();
+                    if (!raw) return fallback;
+                    if (/^#[A-Za-z][\w-]*$/.test(raw) || /^\/(?!\/)[^\s]*$/.test(raw) || /^https?:\/\//i.test(raw)) {
+                        return raw;
+                    }
+                    return fallback;
+                };
+
+                const parseFaq = (raw) => String(raw || '').split(/\r\n|\r|\n/).map((line) => {
+                    const t = line.trim();
+                    const m = t.match(/^((?:¿)?[^?]+\?)\s*(.+)$/);
+                    return m ? { q: m[1].trim(), a: m[2].trim() } : null;
+                }).filter(Boolean);
+
+                const renderLiveFaq = (rawFaq) => {
+                    const list = document.querySelector('[data-live-faq-list]');
+                    if (!list) return;
+                    const items = parseFaq(rawFaq);
+                    list.replaceChildren();
+
+                    if (!items.length) {
+                        const fallback = document.createElement('p');
+                        fallback.className = 'py-5 text-sm leading-7 text-[#4C493E] whitespace-pre-line';
+                        fallback.textContent = String(rawFaq || '').trim() || 'Agrega preguntas frecuentes en el editor.';
+                        list.appendChild(fallback);
+                        return;
+                    }
+
+                    items.forEach((item, idx) => {
+                        const wrap = document.createElement('div');
+                        wrap.className = 'faq-item transition-colors';
+                        wrap.dataset.open = idx === 0 ? 'true' : 'false';
+
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'flex w-full items-center justify-between gap-4 py-5 text-left text-base font-medium text-[#192315] transition-colors hover:text-[#A44A28]';
+                        btn.setAttribute('aria-expanded', idx === 0 ? 'true' : 'false');
+
+                        const qSpan = document.createElement('span');
+                        qSpan.className = 'font-editorial text-xl';
+                        qSpan.textContent = item.q;
+                        btn.appendChild(qSpan);
+
+                        const chev = document.createElement('span');
+                        chev.className = 'faq-chevron text-xs font-bold text-[#192315]';
+                        chev.textContent = idx === 0 ? '−' : '+';
+                        btn.appendChild(chev);
+
+                        const ansWrap = document.createElement('div');
+                        ansWrap.className = 'faq-answer';
+                        const inner = document.createElement('div');
+                        inner.className = 'overflow-hidden';
+                        const ansP = document.createElement('p');
+                        ansP.className = 'pb-5 pr-8 text-sm leading-7 text-[#4C493E]';
+                        ansP.textContent = item.a;
+                        inner.appendChild(ansP);
+                        ansWrap.appendChild(inner);
+
+                        btn.addEventListener('click', () => {
+                            const open = wrap.dataset.open === 'true';
+                            wrap.dataset.open = open ? 'false' : 'true';
+                            btn.setAttribute('aria-expanded', open ? 'false' : 'true');
+                            chev.textContent = open ? '+' : '−';
+                        });
+
+                        wrap.appendChild(btn);
+                        wrap.appendChild(ansWrap);
+                        list.appendChild(wrap);
+                    });
+                };
+
+                window.addEventListener('message', (event) => {
+                    if (event.origin !== window.location.origin || !event.data || typeof event.data !== 'object') {
+                        return;
+                    }
+
+                    if (event.data.type === 'nexo-site-preview-scroll') {
+                        const target = document.querySelector(`[data-preview-anchor="${event.data.anchor}"]`);
+                        if (target) {
+                            target.classList.remove('hidden');
+                            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }
+                        return;
+                    }
+
+                    if (event.data.type !== 'nexo-site-preview-sync' || !event.data.sections) {
+                        return;
+                    }
+
+                    const s = event.data.sections;
+                    const home = s.home || {};
+                    const banner = s.banner || {};
+                    const about = s.about || {};
+                    const faq = s.faq || {};
+                    const contact = s.contact || {};
+
+                    // Hero & Banner visibility + fallback mirroring home.blade.php
+                    const heroSection = document.querySelector('[data-hero-scene]');
+                    const heroGrid = document.querySelector('[data-live-hero-grid]');
+                    const bannerFig = document.querySelector('[data-live-banner-figure]');
+                    const anyHero = Boolean(home.active || banner.active);
+                    heroSection?.classList.toggle('hidden', !anyHero);
+
+                    if (anyHero) {
+                        const eff = home.active ? home : banner;
+                        const eyebrowEl = document.querySelector('[data-live-hero-eyebrow]');
+                        const titleEl = document.querySelector('[data-live-hero-title]');
+                        const contentEl = document.querySelector('[data-live-hero-content]');
+                        const ctaEl = document.querySelector('[data-live-hero-cta]');
+                        const ctaLabelEl = document.querySelector('[data-live-hero-cta-label]');
+                        const secEl = document.querySelector('[data-live-hero-secondary]');
+                        const secLabelEl = document.querySelector('[data-live-hero-secondary-label]');
+
+                        if (eyebrowEl) eyebrowEl.textContent = eff.eyebrow || 'Bodega Los Olivos · Atención diaria en tu barrio';
+                        if (titleEl) titleEl.textContent = eff.title || 'Sin título';
+                        if (contentEl) {
+                            contentEl.textContent = eff.content || '';
+                            contentEl.classList.toggle('hidden', !String(eff.content || '').trim());
+                        }
+                        if (ctaEl) ctaEl.href = safeHref(eff.ctaUrl, '#productos');
+                        if (ctaLabelEl) ctaLabelEl.textContent = eff.ctaLabel || 'Explorar catálogo';
+
+                        const showSecondary = Boolean(home.active && String(home.secondaryCtaLabel || '').trim());
+                        if (secEl) {
+                            secEl.classList.toggle('hidden', !showSecondary);
+                            if (showSecondary) secEl.href = safeHref(home.secondaryCtaUrl, '#contacto');
+                        }
+                        if (secLabelEl && showSecondary) secLabelEl.textContent = home.secondaryCtaLabel;
+
+                        if (heroGrid) {
+                            heroGrid.classList.toggle('lg:grid-cols-[1.08fr_.92fr]', Boolean(banner.active));
+                            heroGrid.classList.toggle('lg:gap-14', Boolean(banner.active));
+                            heroGrid.classList.toggle('max-w-4xl', !banner.active);
+                        }
+
+                        bannerFig?.classList.toggle('hidden', !banner.active);
+                        if (banner.active) {
+                            const bTitle = document.querySelector('[data-live-banner-title]');
+                            const bEyebrow = document.querySelector('[data-live-banner-eyebrow]');
+                            const bContent = document.querySelector('[data-live-banner-content]');
+                            const bCta = document.querySelector('[data-live-banner-cta]');
+                            const bCtaLabel = document.querySelector('[data-live-banner-cta-label]');
+
+                            if (bTitle) bTitle.textContent = banner.title || '';
+                            if (bEyebrow) bEyebrow.textContent = banner.eyebrow || 'Mueve o arrastra la escena';
+                            if (bContent) {
+                                bContent.textContent = banner.content || '';
+                                bContent.classList.toggle('hidden', !String(banner.content || '').trim());
+                            }
+                            const showBannerCta = Boolean(home.active && String(banner.ctaLabel || '').trim());
+                            if (bCta) {
+                                bCta.classList.toggle('hidden', !showBannerCta);
+                                if (showBannerCta) bCta.href = safeHref(banner.ctaUrl, '#productos');
+                            }
+                            if (bCtaLabel && showBannerCta) bCtaLabel.textContent = banner.ctaLabel;
+                        }
+                    }
+
+                    // About
+                    const aboutSec = document.querySelector('[data-live-section="about"]');
+                    aboutSec?.classList.toggle('hidden', !about.active);
+                    const aboutEyebrow = document.querySelector('[data-live-about-eyebrow]');
+                    const aboutTitle = document.querySelector('[data-live-about-title]');
+                    const aboutSub = document.querySelector('[data-live-about-subtitle]');
+                    const aboutContent = document.querySelector('[data-live-about-content]');
+                    if (aboutEyebrow) aboutEyebrow.textContent = about.eyebrow || '01 · Sobre nosotros';
+                    if (aboutTitle) aboutTitle.textContent = about.title || 'Sobre nosotros';
+                    if (aboutSub) {
+                        aboutSub.textContent = about.subtitle || '';
+                        aboutSub.classList.toggle('hidden', !String(about.subtitle || '').trim());
+                    }
+                    if (aboutContent) aboutContent.textContent = about.content || '';
+
+                    // FAQ
+                    const faqSec = document.querySelector('[data-live-section="faq"]');
+                    faqSec?.classList.toggle('hidden', !faq.active);
+                    const faqEyebrow = document.querySelector('[data-live-faq-eyebrow]');
+                    const faqTitle = document.querySelector('[data-live-faq-title]');
+                    const faqSub = document.querySelector('[data-live-faq-subtitle]');
+                    if (faqEyebrow) faqEyebrow.textContent = faq.eyebrow || '03 · Orientación';
+                    if (faqTitle) faqTitle.textContent = faq.title || 'Preguntas frecuentes';
+                    if (faqSub) faqSub.textContent = faq.subtitle || 'Respuestas claras sobre horarios, reservas y coordinación directa en tu barrio.';
+                    renderLiveFaq(faq.content || '');
+
+                    // Contact & Header WhatsApp
+                    const contactSec = document.querySelector('[data-live-section="contact"]');
+                    contactSec?.classList.toggle('hidden', !contact.active);
+                    const cEyebrow = document.querySelector('[data-live-contact-eyebrow]');
+                    const cTitle = document.querySelector('[data-live-contact-title]');
+                    const cSub = document.querySelector('[data-live-contact-subtitle]');
+                    const cContent = document.querySelector('[data-live-contact-content]');
+                    const cCta = document.querySelector('[data-live-contact-cta]');
+                    if (cEyebrow) cEyebrow.textContent = contact.eyebrow || '04 · Contacto directo';
+                    if (cTitle) cTitle.textContent = contact.title || '¿Necesitas armar tu pedido de hoy?';
+                    if (cSub) {
+                        cSub.textContent = contact.subtitle || '';
+                        cSub.classList.toggle('hidden', !String(contact.subtitle || '').trim());
+                    }
+                    if (cContent) cContent.textContent = contact.content || '';
+                    if (cCta) cCta.textContent = contact.ctaLabel || 'Enviar consulta';
+
+                    const waDigits = String(contact.whatsapp || '').replace(/\D+/g, '');
+                    const waValid = /^519\d{8}$/.test(waDigits);
+                    const headerWa = document.querySelector('[data-live-header-wa]');
+                    const headerWaLbl = document.querySelector('[data-live-header-wa-label]');
+                    if (headerWa) headerWa.href = waValid ? `https://wa.me/${waDigits}` : '#contacto';
+                    if (headerWaLbl) headerWaLbl.textContent = waValid ? 'WhatsApp' : 'Contacto';
+
+                    const cWaWrap = document.querySelector('[data-live-contact-wa-wrap]');
+                    const cWaLink = document.querySelector('[data-live-contact-wa-link]');
+                    const cWaDigits = document.querySelector('[data-live-contact-wa-digits]');
+                    cWaWrap?.classList.toggle('hidden', !waValid);
+                    if (cWaLink && waValid) cWaLink.href = `https://wa.me/${waDigits}`;
+                    if (cWaDigits && waValid) cWaDigits.textContent = `+${waDigits}`;
+
+                    document.querySelectorAll('[data-whatsapp-order]').forEach((link) => {
+                        const msg = link.dataset.waMessage || link.closest('[data-wa-message]')?.dataset.waMessage || '';
+                        link.href = waValid ? `https://wa.me/${waDigits}?text=${encodeURIComponent(msg)}` : '#contacto';
+                    });
+
+                    window.dispatchEvent(new CustomEvent('nexo:catalog-whatsapp-update', {
+                        detail: { whatsappDigits: waValid ? waDigits : '' },
+                    }));
+                });
+
+                window.parent?.postMessage({ type: 'nexo-site-preview-ready' }, window.location.origin);
+            })();
+        </script>
+    @endif
 @endsection

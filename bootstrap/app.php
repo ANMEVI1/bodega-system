@@ -12,6 +12,10 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo(fn () => route('login'));
+        $middleware->web(append: [
+            \App\Http\Middleware\SanitizeAndGuardInputs::class,
+            \App\Http\Middleware\SecurityHeaders::class,
+        ]);
         $middleware->alias([
             'permission' => \App\Http\Middleware\EnsurePermission::class,
         ]);

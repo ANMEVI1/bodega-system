@@ -5,8 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\Product;
 use App\Support\InputGuard;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -38,31 +41,62 @@ class ProductController extends Controller
 
         $products = $query->orderBy('name')->paginate(12)->withQueryString();
 
-        $categoryList = Category::where('active', true)->orderBy('name')->pluck('name')
-            ->merge(Product::query()->distinct()->pluck('category'))
-            ->filter()->unique()->values();
+        $categoryList = collect(Cache::remember('catalog:category_filter_names_v2', now()->addSeconds(30), static function (): array {
+            return Category::where('active', true)->orderBy('name')->pluck('name')
+                ->merge(Product::query()->distinct()->pluck('category'))
+                ->filter()->unique()->values()->all();
+        }));
 
-        $totalActive = Product::where('active', true)->count();
-        $lowStockCount = Product::where('active', true)->where('stock', '>', 0)->whereColumn('stock', '<=', 'low_stock_at')->count();
-        $outOfStockCount = Product::where('active', true)->where('stock', '<=', 0)->count();
-        $totalInventoryCost = (float) (Product::where('active', true)->selectRaw('SUM(stock * cost) as total')->value('total') ?? 0);
+        $kpi = Product::query()
+            ->where('active', true)
+            ->selectRaw('COUNT(*) as total_active, COALESCE(SUM(CASE WHEN stock > 0 AND stock <= low_stock_at THEN 1 ELSE 0 END), 0) as low_stock, COALESCE(SUM(CASE WHEN stock <= 0 THEN 1 ELSE 0 END), 0) as out_of_stock, COALESCE(SUM(stock * cost), 0) as total_cost')
+            ->first();
 
         return view('admin.products.index', [
             'products' => $products,
             'categories' => $categoryList,
-            'totalActive' => $totalActive,
-            'lowStockCount' => $lowStockCount,
-            'outOfStockCount' => $outOfStockCount,
-            'totalInventoryCost' => $totalInventoryCost,
+            'totalActive' => (int) ($kpi->total_active ?? 0),
+            'lowStockCount' => (int) ($kpi->low_stock ?? 0),
+            'outOfStockCount' => (int) ($kpi->out_of_stock ?? 0),
+            'totalInventoryCost' => (float) ($kpi->total_cost ?? 0),
         ]);
     }
 
     public function create(): View
     {
+        $categories = Category::where('active', true)->orderBy('name')->get();
+
         return view('admin.products.form', [
             'product' => new Product(['active' => true, 'is_public' => false]),
-            'categories' => Category::where('active', true)->orderBy('name')->get(),
+            'categories' => $categories,
+            'skuMap' => Product::nextSkusByCategory($categories),
+            'nextSkuUrl' => route('admin.products.next_sku'),
         ]);
+    }
+
+    public function nextSku(Request $request): JsonResponse
+    {
+        $categoryId = $request->integer('category_id');
+        $ignoreId = $request->integer('ignore_id') ?: null;
+
+        $category = $categoryId > 0
+            ? Category::query()->find($categoryId)
+            : Category::query()->where('active', true)->orderBy('name')->first();
+
+        $categoryName = $category?->name ?: trim((string) $request->input('category', 'Abarrotes')) ?: 'Abarrotes';
+        $categorySlug = $category?->slug;
+
+        $prefix = Product::resolveCategorySkuPrefix($categoryName, $categorySlug);
+        $sku = Product::nextSkuForCategory($categoryName, $categorySlug, $ignoreId);
+
+        return response()
+            ->json([
+                'category_id' => $category?->id,
+                'category_name' => $categoryName,
+                'prefix' => $prefix,
+                'sku' => $sku,
+            ])
+            ->header('Cache-Control', 'no-store, private');
     }
 
     public function store(Request $request): RedirectResponse
@@ -76,8 +110,12 @@ class ProductController extends Controller
     {
         $product->load(['categoryRelation', 'supplier']);
 
-        $unitsSold = (float) ($product->sales()->where('status', 'paid')->sum('quantity') ?? 0);
-        $totalRevenue = (float) ($product->sales()->where('status', 'paid')->sum('total') ?? 0);
+        $salesAgg = $product->sales()
+            ->where('status', 'paid')
+            ->selectRaw('COALESCE(SUM(quantity), 0) as units_sold, COALESCE(SUM(total), 0) as total_revenue')
+            ->first();
+        $unitsSold = (float) ($salesAgg->units_sold ?? 0);
+        $totalRevenue = (float) ($salesAgg->total_revenue ?? 0);
         $unitCostTotal = (float) $product->cost + (float) $product->unit_expense;
         $unitProfit = (float) $product->selling_price - $unitCostTotal;
         $marginPercent = (float) $product->selling_price > 0 ? round(($unitProfit / (float) $product->selling_price) * 100, 1) : 0;
@@ -101,9 +139,13 @@ class ProductController extends Controller
 
     public function edit(Product $product): View
     {
+        $categories = Category::orderBy('name')->get();
+
         return view('admin.products.form', [
             'product' => $product,
-            'categories' => Category::orderBy('name')->get(),
+            'categories' => $categories,
+            'skuMap' => Product::nextSkusByCategory($categories, $product->id),
+            'nextSkuUrl' => route('admin.products.next_sku'),
         ]);
     }
 
@@ -126,6 +168,9 @@ class ProductController extends Controller
 
     private function validated(Request $request, ?Product $product = null): array
     {
+        $normalizedSku = strtoupper(trim((string) $request->input('sku', '')));
+        $request->merge(['sku' => $normalizedSku !== '' ? $normalizedSku : null]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:160'],
             'sku' => ['nullable', 'string', 'max:80', Rule::unique('products', 'sku')->ignore($product)],
@@ -139,24 +184,60 @@ class ProductController extends Controller
             'low_stock_at' => ['required', 'numeric', 'min:0', 'max:99999999'],
             'active' => ['nullable', 'boolean'],
             'is_public' => ['nullable', 'boolean'],
+            'image' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+            'remove_image' => ['nullable', 'boolean'],
         ]);
 
         // Synchronize category string & category_id
-        if (!empty($validated['category_id'])) {
-            $cat = Category::find($validated['category_id']);
-            if ($cat) {
-                $validated['category'] = $cat->name;
+        $resolvedCategory = null;
+        if (! empty($validated['category_id'])) {
+            $resolvedCategory = Category::find($validated['category_id']);
+            if ($resolvedCategory) {
+                $validated['category'] = $resolvedCategory->name;
             }
-        } elseif (!empty($validated['category'])) {
-            $cat = Category::where('name', $validated['category'])->first();
-            if ($cat) {
-                $validated['category_id'] = $cat->id;
+        } elseif (! empty($validated['category'])) {
+            $resolvedCategory = Category::where('name', $validated['category'])->first();
+            if ($resolvedCategory) {
+                $validated['category_id'] = $resolvedCategory->id;
             }
         } else {
             $validated['category'] = 'Abarrotes';
-            $defaultCat = Category::where('name', 'Abarrotes')->first();
-            if ($defaultCat) {
-                $validated['category_id'] = $defaultCat->id;
+            $resolvedCategory = Category::where('name', 'Abarrotes')->first();
+            if ($resolvedCategory) {
+                $validated['category_id'] = $resolvedCategory->id;
+            }
+        }
+
+        if (empty($validated['sku'])) {
+            $validated['sku'] = Product::nextSkuForCategory(
+                $validated['category'] ?? 'Abarrotes',
+                $resolvedCategory?->slug,
+                $product?->id
+            );
+        }
+
+        if ($request->hasFile('image')) {
+            $file = $request->file('image');
+            $targetDir = public_path('images/products');
+            if (! is_dir($targetDir)) {
+                mkdir($targetDir, 0755, true);
+            }
+            $baseSlug = Str::slug((string) ($validated['sku'] ?? $validated['name'] ?? 'producto')) ?: 'producto';
+            $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+            if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                $ext = 'jpg';
+            }
+            $filename = $baseSlug.'-'.Str::lower(Str::random(6)).'.'.$ext;
+            $file->move($targetDir, $filename);
+            $validated['image_path'] = 'images/products/'.$filename;
+            Product::flushImageCache();
+        } elseif ($request->boolean('remove_image')) {
+            $validated['image_path'] = null;
+            Product::flushImageCache();
+        } elseif (! $product && ! empty($validated['sku'])) {
+            $skuSlug = strtolower(preg_replace('/[^A-Za-z0-9\-]+/', '', (string) $validated['sku']));
+            if ($skuSlug !== '' && is_file(public_path('images/products/'.$skuSlug.'.jpg'))) {
+                $validated['image_path'] = 'images/products/'.$skuSlug.'.jpg';
             }
         }
 
@@ -166,7 +247,7 @@ class ProductController extends Controller
         $validated['selling_price'] = round(($cost + $validated['unit_expense']) / (1 - $margin / 100), 2);
         $validated['active'] = $request->boolean('active');
         $validated['is_public'] = $request->boolean('is_public'); // strictly defaults to false!
-        unset($validated['margin']);
+        unset($validated['margin'], $validated['image'], $validated['remove_image']);
 
         return $validated;
     }

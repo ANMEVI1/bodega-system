@@ -3,7 +3,17 @@
 @section('content')
     <p class="text-[11px] font-extrabold uppercase tracking-[.22em] text-fuchsia-300">Bienvenida de vuelta</p>
     <h1 class="mt-2.5 text-2xl font-extrabold tracking-tight text-white">Acceso administrador</h1>
-    <p class="mt-2 text-xs leading-6 text-zinc-400">Administra tu inventario, clientes, proveedores y ventas desde un solo lugar.</p>
+    <p class="mt-2 text-xs leading-6 text-zinc-400">Administra tu inventario, clientes, proveedores, punto de venta y reportes desde un solo lugar.</p>
+
+    @php
+        $intendedUrl = (string) session('url.intended', '');
+    @endphp
+    @if(str_contains($intendedUrl, '/punto-de-venta') || str_contains($intendedUrl, '/pos'))
+        <div class="mt-4 rounded-2xl border border-amber-400/25 bg-amber-400/10 px-3.5 py-2.5 text-xs font-medium text-amber-100">
+            El <strong>Punto de Venta (POS)</strong> es una ruta protegida. Inicia sesión con una cuenta autorizada para abrir caja
+            <a href="{{ route('login', ['panel' => 1]) }}" class="underline decoration-amber-300/60 underline-offset-2 hover:text-white">o ir directo al Panel Admin</a>.
+        </div>
+    @endif
 
     <form method="POST" action="{{ route('login.store') }}" class="mt-6 space-y-4">
         @csrf

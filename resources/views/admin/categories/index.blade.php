@@ -10,6 +10,12 @@
             </h1>
         </div>
         <div class="flex items-center gap-3">
+            @if(auth()->user()?->hasPermission('exports.download'))
+                <a href="{{ route('admin.export', ['type' => 'categories']) }}" class="btn-subtle text-xs">
+                    <x-icon name="file-spreadsheet" class="size-4 text-emerald-500" />
+                    <span>Excel (.xlsx)</span>
+                </a>
+            @endif
             <a href="{{ route('admin.products.index') }}" class="btn-subtle text-xs">
                 <x-icon name="shopping-bag" class="size-4 text-zinc-400" />
                 <span>Ver productos</span>

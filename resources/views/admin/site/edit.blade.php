@@ -7,32 +7,55 @@
             'home' => [
                 'badge' => 'Portada izquierda',
                 'label' => 'Portada principal',
-                'target' => 'Encabezado gigante (H1), subtítulo, botón principal y su destino en /',
+                'target' => 'Etiqueta, encabezado (H1), subtítulo y botones principales en /',
                 'preview' => 'hero',
+                'has_eyebrow' => true,
+                'eyebrow_label' => 'Etiqueta superior (sobre el H1)',
+                'has_subtitle' => false,
+                'has_secondary_cta' => true,
             ],
             'banner' => [
                 'badge' => 'Lámina derecha',
                 'label' => 'Vitrina y lámina fotográfica',
-                'target' => 'Pie editorial bajo la foto interactiva (o portada de respaldo si ocultas Portada)',
+                'target' => 'Pie editorial bajo la escena 3D (o portada de respaldo si ocultas Portada)',
                 'preview' => 'hero',
+                'has_eyebrow' => true,
+                'eyebrow_label' => 'Texto de indicación en la escena 3D',
+                'has_subtitle' => false,
+                'has_secondary_cta' => false,
             ],
             'about' => [
                 'badge' => 'Sección #nosotros',
                 'label' => 'Sobre nosotros',
-                'target' => 'Relato e identidad de la bodega en la web pública',
+                'target' => 'Relato, subtítulo e identidad de la bodega en la web pública',
                 'preview' => 'about',
+                'has_eyebrow' => true,
+                'eyebrow_label' => 'Etiqueta de sección (01 · Sobre nosotros)',
+                'has_subtitle' => true,
+                'subtitle_label' => 'Nota breve de apoyo (opcional)',
+                'has_secondary_cta' => false,
             ],
             'faq' => [
                 'badge' => 'Sección #preguntas',
                 'label' => 'Preguntas frecuentes',
                 'target' => 'Acordeón desplegable automático en formato ¿Pregunta? Respuesta',
                 'preview' => 'faq',
+                'has_eyebrow' => true,
+                'eyebrow_label' => 'Etiqueta de sección (03 · Orientación)',
+                'has_subtitle' => true,
+                'subtitle_label' => 'Subtítulo explicativo junto al acordeón',
+                'has_secondary_cta' => false,
             ],
             'contact' => [
                 'badge' => 'Sección #contacto + Barra',
                 'label' => 'Contacto y WhatsApp',
-                'target' => 'Bloque final, botón de formulario, barra superior y redirección WhatsApp',
+                'target' => 'Bloque final, horario/dirección, botón de formulario y canal WhatsApp',
                 'preview' => 'contact',
+                'has_eyebrow' => true,
+                'eyebrow_label' => 'Etiqueta de sección (04 · Contacto directo)',
+                'has_subtitle' => true,
+                'subtitle_label' => 'Dirección y horario visible en el bloque',
+                'has_secondary_cta' => false,
             ],
         ];
         $activeCount = $sections->filter(fn ($s) => (bool) old("sections.{$s->section}.active", $s->active))->count();
@@ -44,7 +67,7 @@
         <div>
             <p class="text-xs font-bold uppercase tracking-[.18em] text-fuchsia-300/90">Presencia digital sincronizada</p>
             <h1 class="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Tu vitrina pública en vivo</h1>
-            <p class="mt-1 text-xs text-zinc-400">Edita cada bloque de la web principal, controla su visibilidad y valida en tiempo real cómo se ve antes de guardar.</p>
+            <p class="mt-1 text-xs text-zinc-400">Edita cada bloque de la web principal y observa exactamente cómo luce en el sitio real antes de guardar.</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
@@ -52,7 +75,7 @@
                 <x-icon name="message" class="size-4 text-fuchsia-300" />
                 <span>Consultas web ({{ $contactStats['total'] }})</span>
                 @if($contactStats['new'] > 0)
-                    <span class="rounded-full bg-fuchsia-500/25 px-2 py-0.5 text-[10px] font-extrabold text-fuchsia-200">{{ $contactStats['new'] }} nuevas</span>
+                    <span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold text-emerald-200">{{ $contactStats['new'] }} nuevas</span>
                 @endif
             </a>
             <a href="{{ route('admin.products.index') }}" class="btn-subtle text-xs">
@@ -125,7 +148,7 @@
         </div>
     </div>
 
-    <div data-site-editor data-defaults="{{ json_encode($defaults) }}" class="mt-6 grid items-start gap-6 xl:grid-cols-[1.08fr_.92fr]">
+    <div data-site-editor data-defaults="{{ json_encode($defaults) }}" class="mt-6 grid items-start gap-6 xl:grid-cols-[1.04fr_.96fr]">
         {{-- COLUMNA IZQUIERDA: FORMULARIO ESTRUCTURADO POR SECCIONES --}}
         <form id="site-editor-form" method="POST" action="{{ route('admin.site.update') }}" class="space-y-4">
             @csrf @method('PUT')
@@ -134,7 +157,7 @@
             <div class="panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
                 <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filtrar bloque editorial">
                     <button type="button" data-section-tab="all" aria-selected="true"
-                        class="rounded-full border border-fuchsia-400/40 bg-fuchsia-500/20 px-3 py-1.5 text-[11px] font-bold text-fuchsia-100 transition">
+                        class="rounded-full border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 text-[11px] font-bold text-emerald-200 transition">
                         Todos (5)
                     </button>
                     @foreach($sections as $key => $section)
@@ -152,21 +175,26 @@
                 </span>
             </div>
 
-            <div class="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/15 bg-emerald-500/4 px-4 py-2.5 text-[11px] text-emerald-200">
+            <div class="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/20 bg-emerald-500/8 px-4 py-2.5 text-[11px] text-emerald-200">
                 <div class="flex items-center gap-2">
                     <x-icon name="sparkles" class="size-4 shrink-0 text-emerald-300" />
-                    <span><strong>Chatbot de tienda sincronizado:</strong> el asistente público de <code class="text-emerald-100">/</code> usa automáticamente estos textos, preguntas frecuentes y tu catálogo público sin exponer datos internos.</span>
+                    <span><strong>Sincronización integral:</strong> la vista previa de la derecha carga tu página web real (<code class="text-emerald-100">/</code>) y el chatbot de tienda lee estos mismos textos y tu catálogo público.</span>
                 </div>
             </div>
 
             @foreach($sections as $key => $section)
                 @php
-                    $meta = $sectionMeta[$key] ?? ['badge' => $key, 'label' => $key, 'target' => '', 'preview' => 'hero'];
+                    $meta = $sectionMeta[$key] ?? ['badge' => $key, 'label' => $key, 'target' => '', 'preview' => 'hero', 'has_eyebrow' => false, 'has_subtitle' => false, 'has_secondary_cta' => false];
+                    $defaultRow = $defaults[$key] ?? [];
                     $isActive = (bool) old("sections.$key.active", $section->active);
+                    $eyebrowValue = old("sections.$key.eyebrow", $section->eyebrow ?? ($defaultRow['eyebrow'] ?? ''));
                     $titleValue = old("sections.$key.title", $section->title);
+                    $subtitleValue = old("sections.$key.subtitle", $section->subtitle ?? ($defaultRow['subtitle'] ?? ''));
                     $contentValue = old("sections.$key.content", $section->content);
                     $ctaLabelValue = old("sections.$key.cta_label", $section->cta_label);
                     $ctaUrlValue = old("sections.$key.cta_url", $section->cta_url);
+                    $secondaryCtaLabelValue = old("sections.$key.secondary_cta_label", $section->secondary_cta_label ?? ($defaultRow['secondary_cta_label'] ?? ''));
+                    $secondaryCtaUrlValue = old("sections.$key.secondary_cta_url", $section->secondary_cta_url ?? ($defaultRow['secondary_cta_url'] ?? ''));
                 @endphp
 
                 <section data-section-card="{{ $key }}" data-preview-jump="{{ $meta['preview'] }}"
@@ -174,7 +202,7 @@
                     <div class="flex flex-wrap items-start justify-between gap-3 border-b border-white/[.07] pb-4">
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
-                                <span class="rounded-full border border-fuchsia-400/25 bg-fuchsia-500/12 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[.16em] text-fuchsia-200">
+                                <span class="rounded-full border border-emerald-400/25 bg-emerald-500/12 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[.16em] text-emerald-300">
                                     {{ $meta['badge'] }}
                                 </span>
                                 <span class="text-[11px] font-medium text-zinc-400">{{ $meta['target'] }}</span>
@@ -209,6 +237,28 @@
                     </div>
 
                     <div class="mt-5 grid gap-4">
+                        @if($meta['has_eyebrow'] ?? false)
+                            <div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <label for="section-{{ $key }}-eyebrow" class="text-xs font-bold text-zinc-300">{{ $meta['eyebrow_label'] ?? 'Etiqueta superior' }}</label>
+                                    <span class="font-mono-num text-[10px] text-zinc-500" data-char-count="section-{{ $key }}-eyebrow">{{ mb_strlen((string) $eyebrowValue) }}/120</span>
+                                </div>
+                                <input
+                                    id="section-{{ $key }}-eyebrow"
+                                    class="field mt-1.5 text-xs"
+                                    name="sections[{{ $key }}][eyebrow]"
+                                    value="{{ $eyebrowValue }}"
+                                    maxlength="120"
+                                    data-section-input="{{ $key }}"
+                                    data-field-role="eyebrow"
+                                    data-char-target="section-{{ $key }}-eyebrow"
+                                >
+                                @error("sections.$key.eyebrow")
+                                    <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        @endif
+
                         <div>
                             <div class="flex items-center justify-between gap-2">
                                 <label for="section-{{ $key }}-title" class="text-xs font-bold text-zinc-300">Título del bloque</label>
@@ -216,7 +266,7 @@
                             </div>
                             <input
                                 id="section-{{ $key }}-title"
-                                class="field mt-1.5"
+                                class="field mt-1.5 @error("sections.$key.title") border-rose-400/60 @enderror"
                                 name="sections[{{ $key }}][title]"
                                 value="{{ $titleValue }}"
                                 maxlength="160"
@@ -225,7 +275,32 @@
                                 data-char-target="section-{{ $key }}-title"
                                 required
                             >
+                            @error("sections.$key.title")
+                                <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                            @enderror
                         </div>
+
+                        @if($meta['has_subtitle'] ?? false)
+                            <div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <label for="section-{{ $key }}-subtitle" class="text-xs font-bold text-zinc-300">{{ $meta['subtitle_label'] ?? 'Subtítulo' }}</label>
+                                    <span class="font-mono-num text-[10px] text-zinc-500" data-char-count="section-{{ $key }}-subtitle">{{ mb_strlen((string) $subtitleValue) }}/255</span>
+                                </div>
+                                <input
+                                    id="section-{{ $key }}-subtitle"
+                                    class="field mt-1.5 text-xs"
+                                    name="sections[{{ $key }}][subtitle]"
+                                    value="{{ $subtitleValue }}"
+                                    maxlength="255"
+                                    data-section-input="{{ $key }}"
+                                    data-field-role="subtitle"
+                                    data-char-target="section-{{ $key }}-subtitle"
+                                >
+                                @error("sections.$key.subtitle")
+                                    <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                                @enderror
+                            </div>
+                        @endif
 
                         @if($key === 'faq')
                             {{-- Constructor visual estructurado para Preguntas Frecuentes --}}
@@ -239,7 +314,7 @@
                                         <button type="button" data-faq-toggle-raw class="rounded-full border border-white/10 bg-white/3 px-3 py-1 text-[11px] font-semibold text-zinc-400 transition hover:border-white/25 hover:text-zinc-100">
                                             Modo texto
                                         </button>
-                                        <button type="button" data-faq-add class="inline-flex items-center gap-1 rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-3 py-1 text-[11px] font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/25">
+                                        <button type="button" data-faq-add class="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500/25">
                                             <x-icon name="plus" class="size-3.5" />
                                             <span>Agregar pregunta</span>
                                         </button>
@@ -260,6 +335,9 @@
                                     >{{ $contentValue }}</textarea>
                                     <p class="mt-1.5 text-[11px] text-zinc-500">Formato: una pregunta por línea terminada en signo de cierre <code class="text-zinc-300">?</code> seguida de su respuesta.</p>
                                 </div>
+                                @error("sections.$key.content")
+                                    <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                                @enderror
                             </div>
                         @else
                             <div>
@@ -276,6 +354,9 @@
                                     data-field-role="content"
                                     data-char-target="section-{{ $key }}-content"
                                 >{{ $contentValue }}</textarea>
+                                @error("sections.$key.content")
+                                    <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                                @enderror
                             </div>
                         @endif
 
@@ -295,6 +376,9 @@
                                         data-field-role="cta_label"
                                         placeholder="{{ $key === 'contact' ? 'Enviar consulta' : 'Explorar catálogo' }}"
                                     >
+                                    @error("sections.$key.cta_label")
+                                        <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                                    @enderror
                                 </div>
 
                                 @if(in_array($key, ['home', 'banner'], true))
@@ -302,15 +386,20 @@
                                         <label for="section-{{ $key }}-cta-url" class="text-xs font-bold text-zinc-300">Destino al hacer clic</label>
                                         <input
                                             id="section-{{ $key }}-cta-url"
-                                            class="field font-mono-num mt-1.5 text-xs"
+                                            class="field font-mono-num mt-1.5 text-xs @error("sections.$key.cta_url") border-rose-400/60 @enderror"
                                             type="text"
                                             name="sections[{{ $key }}][cta_url]"
                                             value="{{ $ctaUrlValue }}"
                                             maxlength="255"
                                             data-section-input="{{ $key }}"
                                             data-field-role="cta_url"
+                                            data-url-validate
                                             placeholder="#productos o https://…"
                                         >
+                                        <p data-url-hint class="mt-1 hidden text-[11px] font-semibold text-amber-300">Usa #sección (#productos, #contacto), /ruta o https://…</p>
+                                        @error("sections.$key.cta_url")
+                                            <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                                        @enderror
                                         <div class="mt-2 flex flex-wrap gap-1.5">
                                             @foreach([
                                                 ['#productos', 'Catálogo'],
@@ -319,13 +408,53 @@
                                                 ['#preguntas', 'Preguntas'],
                                             ] as [$presetUrl, $presetLabel])
                                                 <button type="button" data-cta-preset="{{ $presetUrl }}" data-cta-target="section-{{ $key }}-cta-url"
-                                                    class="rounded-full border border-white/10 bg-white/3 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-400 transition hover:border-fuchsia-400/40 hover:text-fuchsia-200">
+                                                    class="rounded-full border border-white/10 bg-white/3 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-400 transition hover:border-emerald-400/40 hover:text-emerald-300">
                                                     {{ $presetLabel }}
                                                 </button>
                                             @endforeach
                                         </div>
                                     </div>
                                 @endif
+                            </div>
+                        @endif
+
+                        @if($meta['has_secondary_cta'] ?? false)
+                            <div class="grid gap-4 border-t border-white/[.06] pt-4 sm:grid-cols-2">
+                                <div>
+                                    <label for="section-{{ $key }}-secondary-cta-label" class="text-xs font-bold text-zinc-300">Botón secundario de portada (opcional)</label>
+                                    <input
+                                        id="section-{{ $key }}-secondary-cta-label"
+                                        class="field mt-1.5 text-xs"
+                                        name="sections[{{ $key }}][secondary_cta_label]"
+                                        value="{{ $secondaryCtaLabelValue }}"
+                                        maxlength="80"
+                                        data-section-input="{{ $key }}"
+                                        data-field-role="secondary_cta_label"
+                                        placeholder="Hacer una consulta"
+                                    >
+                                    @error("sections.$key.secondary_cta_label")
+                                        <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                                <div>
+                                    <label for="section-{{ $key }}-secondary-cta-url" class="text-xs font-bold text-zinc-300">Destino botón secundario</label>
+                                    <input
+                                        id="section-{{ $key }}-secondary-cta-url"
+                                        class="field font-mono-num mt-1.5 text-xs @error("sections.$key.secondary_cta_url") border-rose-400/60 @enderror"
+                                        type="text"
+                                        name="sections[{{ $key }}][secondary_cta_url]"
+                                        value="{{ $secondaryCtaUrlValue }}"
+                                        maxlength="255"
+                                        data-section-input="{{ $key }}"
+                                        data-field-role="secondary_cta_url"
+                                        data-url-validate
+                                        placeholder="#contacto"
+                                    >
+                                    <p data-url-hint class="mt-1 hidden text-[11px] font-semibold text-amber-300">Usa #sección (#productos, #contacto), /ruta o https://…</p>
+                                    @error("sections.$key.secondary_cta_url")
+                                        <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                                    @enderror
+                                </div>
                             </div>
                         @endif
 
@@ -350,7 +479,7 @@
 
                                 <input
                                     id="section-contact-whatsapp"
-                                    class="field font-mono-num mt-2"
+                                    class="field font-mono-num mt-2 @error('sections.contact.whatsapp') border-rose-400/60 @enderror"
                                     name="sections[contact][whatsapp]"
                                     type="tel"
                                     value="{{ old('sections.contact.whatsapp') !== null ? (string) old('sections.contact.whatsapp') : (strlen($initialWhatsappDigits) > 2 ? '+'.$initialWhatsappDigits : '+51') }}"
@@ -363,6 +492,9 @@
                                     title="Solo números de Perú: +51 seguido de 9 dígitos"
                                     placeholder="+51987654321"
                                 >
+                                @error('sections.contact.whatsapp')
+                                    <p class="mt-1 text-[11px] font-semibold text-rose-300">{{ $message }}</p>
+                                @enderror
                                 <p data-wa-helper class="mt-2 text-[11px] leading-5 text-zinc-400">
                                     Conecta directamente el botón <strong class="text-zinc-200">WhatsApp</strong> de la barra superior, el bloque de contacto y la redirección automática tras enviar una consulta. Si lo dejas vacío, el formulario solo registra la consulta en el panel.
                                 </p>
@@ -372,39 +504,45 @@
                 </section>
             @endforeach
 
-            <div class="sticky bottom-20 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b0b12]/92 px-4 py-3 shadow-2xl shadow-black/70 backdrop-blur-xl lg:bottom-5">
+            <div class="panel sticky bottom-20 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 shadow-xl lg:bottom-5">
                 <p class="text-xs text-zinc-400">
-                    Los cambios se aplican al instante en <span class="font-mono-num text-zinc-200">/</span> al guardar.
+                    Los cambios se aplican al instante en <span class="font-mono-num font-bold text-white">/</span> al guardar.
                 </p>
-                <button type="submit" class="btn-primary">
+                <button type="submit" class="btn-primary text-xs">
                     <x-icon name="check-circle" class="size-4" />
                     <span>Guardar cambios del sitio</span>
                 </button>
             </div>
         </form>
 
-        {{-- COLUMNA DERECHA: VISTA PREVIA DINÁMICA EN VIVO --}}
+        {{-- COLUMNA DERECHA: VISTA PREVIA REAL DE / EN TIEMPO REAL (IFRAME SINCRONIZADO) --}}
         <aside class="panel overflow-hidden rounded-3xl xl:sticky xl:top-20" aria-label="Vista previa en tiempo real">
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-[#0a0a10] px-4 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/8 px-4 py-3">
                 <div class="flex items-center gap-2">
-                    <span class="size-2 rounded-full bg-emerald-400"></span>
-                    <span class="text-xs font-extrabold text-white">Vista previa en vivo</span>
-                    <span class="hidden text-[11px] text-zinc-500 sm:inline">· Web principal</span>
+                    <span class="status-ping size-2 rounded-full bg-emerald-400"></span>
+                    <span class="text-xs font-extrabold text-white">Sitio real en vivo</span>
+                    <span class="hidden font-mono-num text-[10px] text-zinc-500 sm:inline">/</span>
                 </div>
 
-                <div class="flex items-center gap-1 rounded-full border border-white/10 bg-white/3 p-1">
-                    <button type="button" data-preview-mode="desktop" aria-pressed="true"
-                        class="rounded-full bg-fuchsia-500/25 px-2.5 py-1 text-[10px] font-bold text-fuchsia-100 transition">
-                        Escritorio
+                <div class="flex items-center gap-2">
+                    <button type="button" data-preview-reload title="Recargar versión actual desde base de datos"
+                        class="rounded-full border border-white/10 bg-white/4 px-2.5 py-1 text-[10px] font-bold text-zinc-300 transition hover:border-white/25 hover:text-white">
+                        Recargar real
                     </button>
-                    <button type="button" data-preview-mode="mobile" aria-pressed="false"
-                        class="rounded-full px-2.5 py-1 text-[10px] font-bold text-zinc-400 transition hover:text-zinc-200">
-                        Móvil
-                    </button>
+                    <div class="flex items-center gap-1 rounded-full border border-white/10 bg-white/3 p-0.5">
+                        <button type="button" data-preview-mode="desktop" aria-pressed="true"
+                            class="rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-bold text-emerald-200 transition">
+                            Escritorio
+                        </button>
+                        <button type="button" data-preview-mode="mobile" aria-pressed="false"
+                            class="rounded-full px-2.5 py-1 text-[10px] font-bold text-zinc-400 transition hover:text-zinc-200">
+                            Móvil
+                        </button>
+                    </div>
                 </div>
             </div>
 
-            <div class="flex flex-wrap gap-1.5 border-b border-white/6 bg-[#09090f] px-4 py-2 text-[10px]">
+            <div class="flex flex-wrap gap-1.5 border-b border-white/6 px-4 py-2 text-[10px]">
                 @foreach([
                     ['hero', 'Portada y lámina'],
                     ['about', 'Nosotros'],
@@ -419,138 +557,15 @@
                 @endforeach
             </div>
 
-            <div class="max-h-[calc(100vh-12.5rem)] overflow-y-auto bg-[#07070b] p-4">
-                <div data-site-preview class="mx-auto w-full overflow-hidden rounded-sm border border-[#192315]/25 bg-[#F4EFE4] text-[#192315] shadow-2xl transition-all duration-300">
-                    {{-- Mini Masthead --}}
-                    <div class="flex items-center justify-between gap-2 border-b border-[#192315]/12 bg-[#F4EFE4] px-4 py-2.5">
-                        <div class="flex items-center gap-2">
-                            <span class="grid size-6 place-items-center rounded-xs bg-[#192315] text-[#F4EFE4]">
-                                <x-icon name="sprout" class="size-3.5" />
-                            </span>
-                            <div>
-                                <p class="font-serif text-sm font-semibold leading-none text-[#192315]">Bodega Los Olivos</p>
-                                <p class="text-[8px] font-semibold uppercase tracking-[0.14em] text-[#595548]">Despensa de barrio</p>
-                            </div>
-                        </div>
-                        <span data-pv-header-wa class="rounded-xs bg-[#192315] px-2.5 py-1 text-[9px] font-semibold text-[#F4EFE4]">
-                            {{ strlen($initialWhatsappDigits) >= 8 ? 'WhatsApp' : 'Contacto' }}
-                        </span>
-                    </div>
-
-                    {{-- Preview 1: Hero & Banner --}}
-                    <div data-pv-block="hero" class="border-b border-[#192315]/14 px-4 py-5">
-                        <div data-pv-hero-empty class="hidden border border-dashed border-[#192315]/25 bg-[#FAF7EF] px-4 py-6 text-center text-[11px] text-[#595548]">
-                            Portada principal y Lámina fotográfica están ocultas. Activa al menos una para mostrar la cabecera editorial.
-                        </div>
-
-                        <div data-pv-hero-grid class="grid gap-4 sm:grid-cols-2">
-                            <div>
-                                <p class="text-[8px] font-bold uppercase tracking-[0.18em] text-[#A44A28]">Bodega Los Olivos · Atención diaria</p>
-                                <h3 data-pv-hero-title class="font-serif mt-2 text-2xl font-medium leading-[1.05] text-[#192315]">
-                                    {{ ($sections['home']->active ? $sections['home'] : $sections['banner'])->title }}
-                                </h3>
-                                <p data-pv-hero-content class="mt-2 whitespace-pre-line text-[11px] leading-4 text-[#4C493E]">
-                                    {{ ($sections['home']->active ? $sections['home'] : $sections['banner'])->content }}
-                                </p>
-                                <div class="mt-3 flex flex-wrap items-center gap-2">
-                                    <span data-pv-hero-cta class="inline-flex items-center gap-1 rounded-xs bg-[#192315] px-3 py-1.5 text-[10px] font-semibold text-[#F4EFE4]">
-                                        {{ ($sections['home']->active ? $sections['home'] : $sections['banner'])->cta_label ?: 'Explorar catálogo' }}
-                                    </span>
-                                    <span data-pv-hero-url class="font-mono-num text-[9px] text-[#595548]">
-                                        → {{ ($sections['home']->active ? $sections['home'] : $sections['banner'])->cta_url ?: '#productos' }}
-                                    </span>
-                                </div>
-                            </div>
-
-                            <figure data-pv-banner-box class="border border-[#192315]/18 bg-[#FAF7EF]">
-                                <div class="aspect-16/10 w-full overflow-hidden bg-[#192315]">
-                                    <img src="{{ asset('images/bodega-peru.jpg') }}" alt="Vista previa de bodega peruana" class="h-full w-full object-cover">
-                                </div>
-                                <figcaption class="border-t border-[#192315]/12 px-3 py-2">
-                                    <p data-pv-banner-title class="font-serif text-xs font-medium text-[#192315]">{{ $sections['banner']->title }}</p>
-                                    <p data-pv-banner-content class="mt-0.5 text-[10px] leading-4 text-[#595548]">{{ $sections['banner']->content }}</p>
-                                    <div data-pv-banner-cta-wrap class="mt-1.5 {{ filled($sections['banner']->cta_label) ? '' : 'hidden' }}">
-                                        <span data-pv-banner-cta class="inline-block border-b border-[#A44A28] text-[9px] font-semibold text-[#A44A28]">
-                                            {{ $sections['banner']->cta_label }} →
-                                        </span>
-                                    </div>
-                                </figcaption>
-                            </figure>
-                        </div>
-                    </div>
-
-                    {{-- Preview 2: About --}}
-                    <div data-pv-block="about" class="border-b border-[#192315]/14 px-4 py-4">
-                        <div data-pv-section-off="about" class="{{ $sections['about']->active ? 'hidden' : '' }} border border-dashed border-[#192315]/25 bg-[#FAF7EF] px-3 py-2 text-[10px] font-medium text-[#595548]">
-                            Sección «Sobre nosotros» oculta en el sitio público.
-                        </div>
-                        <div data-pv-section-on="about" class="{{ $sections['about']->active ? '' : 'hidden' }}">
-                            <p class="text-[8px] font-bold uppercase tracking-[0.18em] text-[#A44A28]">01 · Sobre nosotros</p>
-                            <h4 data-pv-about-title class="font-serif mt-1 text-lg font-medium text-[#192315]">{{ $sections['about']->title }}</h4>
-                            <p data-pv-about-content class="mt-1.5 whitespace-pre-line font-serif text-xs leading-5 text-[#4C493E]">{{ $sections['about']->content }}</p>
-                        </div>
-                    </div>
-
-                    {{-- Preview 3: Auto Catalog Snapshot --}}
-                    <div data-pv-block="catalog" class="border-b border-[#192315]/14 bg-[#192315] px-4 py-4 text-[#F4EFE4]">
-                        <div class="flex items-center justify-between gap-2">
-                            <p class="text-[8px] font-bold uppercase tracking-[0.18em] text-[#D8B49A]">Sincronización automática · Catálogo</p>
-                            <span class="font-mono-num text-[9px] text-[#EAE3D2]">{{ $publicProducts->count() }} publicados</span>
-                        </div>
-                        @if($publicProducts->isNotEmpty())
-                            <div class="mt-2.5 grid grid-cols-2 gap-2">
-                                @foreach($publicProducts->take(4) as $item)
-                                    <div class="border border-white/15 bg-[#FAF7EF] p-2 text-[#192315]">
-                                        <p class="truncate text-[9px] font-bold">{{ $item->name }}</p>
-                                        <p class="font-mono-num mt-0.5 text-[10px] font-semibold text-[#A44A28]">S/ {{ number_format((float) $item->selling_price, 2) }}</p>
-                                    </div>
-                                @endforeach
-                            </div>
-                        @else
-                            <p class="mt-2 text-[10px] text-[#D6D3C5]">Aún no hay productos marcados como públicos con stock disponible.</p>
-                        @endif
-                    </div>
-
-                    {{-- Preview 4: FAQ --}}
-                    <div data-pv-block="faq" class="border-b border-[#192315]/14 bg-[#EAE3D2] px-4 py-4">
-                        <div data-pv-section-off="faq" class="{{ $sections['faq']->active ? 'hidden' : '' }} border border-dashed border-[#192315]/25 bg-[#FAF7EF] px-3 py-2 text-[10px] font-medium text-[#595548]">
-                            Sección «Preguntas frecuentes» oculta en el sitio público.
-                        </div>
-                        <div data-pv-section-on="faq" class="{{ $sections['faq']->active ? '' : 'hidden' }}">
-                            <p class="text-[8px] font-bold uppercase tracking-[0.18em] text-[#A44A28]">03 · Orientación</p>
-                            <h4 data-pv-faq-title class="font-serif mt-1 text-lg font-medium text-[#192315]">{{ $sections['faq']->title }}</h4>
-                            <div data-pv-faq-list class="mt-2.5 divide-y divide-[#192315]/14 border-y border-[#192315]/14"></div>
-                        </div>
-                    </div>
-
-                    {{-- Preview 5: Contact --}}
-                    <div data-pv-block="contact" class="px-4 py-4">
-                        <div data-pv-section-off="contact" class="{{ $sections['contact']->active ? 'hidden' : '' }} border border-dashed border-[#192315]/25 bg-[#FAF7EF] px-3 py-2 text-[10px] font-medium text-[#595548]">
-                            Sección «Contacto» oculta en el sitio público.
-                        </div>
-                        <div data-pv-section-on="contact" class="{{ $sections['contact']->active ? '' : 'hidden' }} grid gap-3 sm:grid-cols-2">
-                            <div>
-                                <p class="text-[8px] font-bold uppercase tracking-[0.18em] text-[#A44A28]">04 · Contacto directo</p>
-                                <h4 data-pv-contact-title class="font-serif mt-1 text-lg font-medium text-[#192315]">{{ $sections['contact']->title }}</h4>
-                                <p data-pv-contact-content class="mt-1 whitespace-pre-line text-[10px] leading-4 text-[#4C493E]">{{ $sections['contact']->content }}</p>
-                                <div data-pv-wa-pill class="mt-2.5 {{ strlen($initialWhatsappDigits) >= 8 ? '' : 'hidden' }}">
-                                    <span class="inline-flex items-center gap-1 rounded-xs bg-[#192315] px-2.5 py-1 text-[9px] font-semibold text-[#F4EFE4]">
-                                        WhatsApp <span data-pv-wa-number class="font-mono-num">+{{ $initialWhatsappDigits }}</span>
-                                    </span>
-                                </div>
-                            </div>
-                            <div class="border border-[#192315]/18 bg-[#FAF7EF] p-3">
-                                <p class="font-serif text-xs font-medium text-[#192315]">Envíanos tu consulta</p>
-                                <div class="mt-2 space-y-1.5">
-                                    <div class="h-5 border border-[#192315]/15 bg-white"></div>
-                                    <div class="h-8 border border-[#192315]/15 bg-white"></div>
-                                    <span data-pv-contact-cta class="inline-block rounded-xs bg-[#192315] px-2.5 py-1 text-[9px] font-semibold text-[#F4EFE4]">
-                                        {{ $sections['contact']->cta_label ?: 'Enviar consulta' }}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+            <div data-preview-stage class="relative h-[calc(100vh-13.5rem)] min-h-[540px] w-full overflow-hidden bg-[#192315]/10 p-2 sm:p-3">
+                <div data-preview-frame-shell class="relative mx-auto h-full w-full overflow-hidden rounded-xl border border-white/15 bg-[#F4EFE4] shadow-2xl transition-all duration-300">
+                    <iframe
+                        data-site-preview-frame
+                        src="{{ route('home', ['preview' => 1]) }}"
+                        title="Vista previa real de Bodega Los Olivos"
+                        class="block border-0 bg-[#F4EFE4]"
+                        loading="eager"
+                    ></iframe>
                 </div>
             </div>
         </aside>

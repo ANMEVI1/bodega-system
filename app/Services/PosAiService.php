@@ -6,11 +6,16 @@ use App\Exceptions\PosAiException;
 use App\Models\Product;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 class PosAiService
 {
-    private const MAX_PRODUCTOS_PROMPT = 80;
+    public function __construct(
+        private readonly ?PosLocalOrderParser $localOrderParser = null
+    ) {}
+
+    private const MAX_PRODUCTOS_PROMPT = 45;
 
     private const UMBRAL_BUSQUEDA_CATALOGO = 25;
 
@@ -103,10 +108,42 @@ PROMPT;
             ->implode("\n");
 
         $systemPrompt = str_replace('{CATALOGO}', $catalogoTexto, self::SYSTEM_PROMPT_POS_CART);
+        $modoLocal = false;
+        $fallbackEnabled = (bool) config('services.ollama.fallback_local', false);
+        $downCacheKey = 'pos:ollama_down:'.md5((string) config('services.ollama.base_url', 'http://127.0.0.1:11434'));
 
-        $respuestaOllama = $this->consultarOllama($systemPrompt, $mensajeLimpio);
-        $iaData = $respuestaOllama['data'];
-        $tokensUsados = $respuestaOllama['tokens'];
+        if ($fallbackEnabled && ! app()->runningUnitTests() && Cache::has($downCacheKey)) {
+            $modoLocal = true;
+            $parser = $this->localOrderParser ?? new PosLocalOrderParser();
+            $iaData = $parser->parse($mensajeLimpio, $productos, $this);
+            $tokensUsados = 0;
+        } else {
+            try {
+                $respuestaOllama = $this->consultarOllama($systemPrompt, $mensajeLimpio);
+                $iaData = $respuestaOllama['data'];
+                $tokensUsados = $respuestaOllama['tokens'];
+
+                if (! app()->runningUnitTests()) {
+                    Cache::forget($downCacheKey);
+                }
+            } catch (PosAiException $e) {
+                if (! app()->runningUnitTests() && $e->errorCode === 'IA_OLLAMA_NO_DISPONIBLE') {
+                    Cache::put($downCacheKey, true, 20);
+                }
+
+                $puedeUsarFallback = $fallbackEnabled
+                    && in_array($e->errorCode, ['IA_OLLAMA_NO_DISPONIBLE', 'IA_MODELO_NO_DISPONIBLE'], true);
+
+                if (! $puedeUsarFallback) {
+                    throw $e;
+                }
+
+                $modoLocal = true;
+                $parser = $this->localOrderParser ?? new PosLocalOrderParser();
+                $iaData = $parser->parse($mensajeLimpio, $productos, $this);
+                $tokensUsados = 0;
+            }
+        }
 
         $productosPorId = $productos->keyBy('id');
         $agrupados = [];
@@ -217,7 +254,8 @@ PROMPT;
             $items,
             $noEncontrados,
             $subtotalEstimado,
-            isset($iaData['mensaje']) ? trim((string) $iaData['mensaje']) : ''
+            isset($iaData['mensaje']) ? trim((string) $iaData['mensaje']) : '',
+            $modoLocal
         );
 
         $tiempoRespuestaMs = max(1, (int) round(microtime(true) * 1000) - $inicioMs);
@@ -231,6 +269,7 @@ PROMPT;
             'mensaje' => $mensajeTexto,
             'mensaje_voz' => $mensajeVoz,
             'requiere_confirmacion' => count($items) > 0,
+            'modoLocal' => $modoLocal,
             'tokensUsados' => $tokensUsados,
             'tiempoRespuestaMs' => $tiempoRespuestaMs,
         ];
@@ -283,6 +322,128 @@ PROMPT;
     }
 
     /**
+     * Check local Ollama connectivity and verify the configured model (e.g. qwen2.5:3b) is ready.
+     *
+     * @return array{ok: bool, status: string, baseUrl: string, model: string, modelAvailable: bool, installedModels: array<int, string>, fallbackLocal: bool, message: string, latencyMs: int}
+     */
+    public function healthCheck(bool $warm = false): array
+    {
+        $inicioMs = (int) round(microtime(true) * 1000);
+        $baseUrl = rtrim((string) config('services.ollama.base_url', 'http://127.0.0.1:11434'), '/');
+        $model = (string) config('services.ollama.model', 'qwen2.5:3b');
+        $keepAlive = (string) config('services.ollama.keep_alive', '30m');
+        $fallbackLocal = (bool) config('services.ollama.fallback_local', false);
+        $healthCacheKey = 'pos:ollama_health:'.md5($baseUrl.'|'.$model.'|'.($fallbackLocal ? '1' : '0'));
+        $downCacheKey = 'pos:ollama_down:'.md5($baseUrl);
+
+        if (! $warm && ! app()->runningUnitTests()) {
+            $cached = Cache::get($healthCacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        }
+
+        try {
+            $response = Http::connectTimeout(1)->timeout(2)->acceptJson()->get($baseUrl.'/api/tags');
+        } catch (ConnectionException $e) {
+            $result = [
+                'ok' => false,
+                'status' => 'unreachable',
+                'baseUrl' => $baseUrl,
+                'model' => $model,
+                'modelAvailable' => false,
+                'installedModels' => [],
+                'fallbackLocal' => $fallbackLocal,
+                'message' => 'Ollama no responde en '.$baseUrl.'. Inicia Ollama con: ollama serve',
+                'latencyMs' => max(1, (int) round(microtime(true) * 1000) - $inicioMs),
+            ];
+
+            if (! app()->runningUnitTests()) {
+                Cache::put($healthCacheKey, $result, 15);
+                Cache::put($downCacheKey, true, 15);
+            }
+
+            return $result;
+        }
+
+        if ($response->failed()) {
+            return [
+                'ok' => false,
+                'status' => 'error',
+                'baseUrl' => $baseUrl,
+                'model' => $model,
+                'modelAvailable' => false,
+                'installedModels' => [],
+                'fallbackLocal' => $fallbackLocal,
+                'message' => 'Ollama devolvió HTTP '.$response->status().' al consultar modelos.',
+                'latencyMs' => max(1, (int) round(microtime(true) * 1000) - $inicioMs),
+            ];
+        }
+
+        $installed = collect((array) data_get($response->json(), 'models', []))
+            ->map(fn ($item): string => (string) data_get($item, 'name', ''))
+            ->filter()
+            ->values()
+            ->all();
+
+        $modelAvailable = collect($installed)->contains(
+            fn (string $name): bool => $name === $model || (! str_contains($model, ':') && str_starts_with($name, $model.':'))
+        );
+
+        if (! $modelAvailable) {
+            return [
+                'ok' => false,
+                'status' => 'model_missing',
+                'baseUrl' => $baseUrl,
+                'model' => $model,
+                'modelAvailable' => false,
+                'installedModels' => $installed,
+                'fallbackLocal' => $fallbackLocal,
+                'message' => "Falta descargar el modelo {$model}. Ejecuta: ollama pull {$model}",
+                'latencyMs' => max(1, (int) round(microtime(true) * 1000) - $inicioMs),
+            ];
+        }
+
+        if ($warm) {
+            try {
+                Http::timeout(20)->acceptJson()->post($baseUrl.'/api/chat', [
+                    'model' => $model,
+                    'stream' => false,
+                    'keep_alive' => $keepAlive,
+                    'options' => [
+                        'num_ctx' => (int) config('services.ollama.num_ctx', 2048),
+                        'num_predict' => 1,
+                    ],
+                    'messages' => [
+                        ['role' => 'user', 'content' => 'ok'],
+                    ],
+                ]);
+            } catch (ConnectionException) {
+                // Warmup best-effort only
+            }
+        }
+
+        $result = [
+            'ok' => true,
+            'status' => 'ready',
+            'baseUrl' => $baseUrl,
+            'model' => $model,
+            'modelAvailable' => true,
+            'installedModels' => $installed,
+            'fallbackLocal' => $fallbackLocal,
+            'message' => "Ollama conectado y modelo {$model} listo.",
+            'latencyMs' => max(1, (int) round(microtime(true) * 1000) - $inicioMs),
+        ];
+
+        if (! app()->runningUnitTests()) {
+            Cache::forget($downCacheKey);
+            Cache::put($healthCacheKey, $result, 15);
+        }
+
+        return $result;
+    }
+
+    /**
      * @return array{data: array<string, mixed>, tokens: int}
      *
      * @throws PosAiException
@@ -290,11 +451,13 @@ PROMPT;
     private function consultarOllama(string $systemPrompt, string $mensaje): array
     {
         $baseUrl = rtrim((string) config('services.ollama.base_url', 'http://127.0.0.1:11434'), '/');
-        $model = (string) config('services.ollama.model', 'qwen2.5:14b');
-        $temperature = (float) config('services.ollama.temperature', 0.1);
-        $timeoutMs = (int) config('services.ollama.timeout_ms', 90000);
+        $model = (string) config('services.ollama.model', 'qwen2.5:3b');
+        $temperature = (float) config('services.ollama.temperature', 0.05);
+        $topP = (float) config('services.ollama.top_p', 0.9);
+        $timeoutMs = (int) config('services.ollama.timeout_ms', 45000);
         $keepAlive = (string) config('services.ollama.keep_alive', '30m');
-        $numCtx = (int) config('services.ollama.num_ctx', 4096);
+        $numCtx = (int) config('services.ollama.num_ctx', 2048);
+        $numPredict = (int) config('services.ollama.num_predict', 512);
         $timeoutSec = max(1, (int) ceil($timeoutMs / 1000));
 
         $payload = [
@@ -304,7 +467,9 @@ PROMPT;
             'keep_alive' => $keepAlive,
             'options' => [
                 'temperature' => $temperature,
+                'top_p' => $topP,
                 'num_ctx' => $numCtx,
+                'num_predict' => $numPredict,
             ],
             'messages' => [
                 ['role' => 'system', 'content' => $systemPrompt],
@@ -320,7 +485,8 @@ PROMPT;
             }
 
             try {
-                $response = Http::timeout($timeoutSec)
+                $response = Http::connectTimeout(2)
+                    ->timeout($timeoutSec)
                     ->acceptJson()
                     ->post($baseUrl.'/api/chat', $payload);
             } catch (ConnectionException $e) {
@@ -342,6 +508,15 @@ PROMPT;
             }
 
             if ($response->failed()) {
+                $errorDetail = (string) data_get($response->json(), 'error', '');
+                if ($response->status() === 404 || str_contains(strtolower($errorDetail), 'not found')) {
+                    throw new PosAiException(
+                        "El modelo '{$model}' no está instalado en Ollama. Ejecuta: ollama pull {$model}",
+                        503,
+                        'IA_MODELO_NO_DISPONIBLE'
+                    );
+                }
+
                 $ultimoError = new PosAiException(
                     'El proveedor local de IA devolvió un error HTTP '.$response->status().'.',
                     502,
@@ -472,6 +647,10 @@ PROMPT;
         }
 
         $variantes = [$token];
+
+        if (strlen($token) > 4 && str_ends_with($token, 'ces')) {
+            $variantes[] = substr($token, 0, -3).'z';
+        }
 
         if (strlen($token) > 4 && str_ends_with($token, 'es')) {
             $variantes[] = substr($token, 0, -2);
@@ -612,7 +791,7 @@ PROMPT;
         return 1.0;
     }
 
-    private function detectarMetodoPago(?string $metodoIa, string $mensaje): ?string
+    public function detectarMetodoPago(?string $metodoIa, string $mensaje): ?string
     {
         $candidato = strtoupper(trim((string) $metodoIa));
         if (in_array($candidato, self::METODOS_PAGO, true)) {
@@ -678,7 +857,8 @@ PROMPT;
         array $items,
         array $noEncontrados,
         float $subtotalEstimado,
-        string $mensajeIa
+        string $mensajeIa,
+        bool $modoLocal = false
     ): string {
         if ($items === []) {
             return $noEncontrados !== []
@@ -688,6 +868,10 @@ PROMPT;
 
         $lista = $this->formatearListaVoz($items);
         $base = "Listo, agregué {$lista} (S/ ".number_format($subtotalEstimado, 2).').';
+
+        if ($modoLocal) {
+            $base .= ' [Modo local]';
+        }
 
         if ($noEncontrados !== []) {
             $base .= ' No encontrados: '.implode(', ', $noEncontrados).'.';

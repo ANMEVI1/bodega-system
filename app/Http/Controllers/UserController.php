@@ -44,14 +44,16 @@ class UserController extends Controller
             ->orderBy('name')
             ->get();
 
+        $statsRow = User::query()
+            ->leftJoin('roles', 'users.role_id', '=', 'roles.id')
+            ->selectRaw('COUNT(*) as total, COALESCE(SUM(CASE WHEN users.active = 1 THEN 1 ELSE 0 END), 0) as active_count, COALESCE(SUM(CASE WHEN users.active = 0 THEN 1 ELSE 0 END), 0) as inactive_count, COALESCE(SUM(CASE WHEN users.active = 1 AND roles.is_super_admin = 1 THEN 1 ELSE 0 END), 0) as super_admins')
+            ->first();
+
         $stats = [
-            'total' => User::query()->count(),
-            'active' => User::query()->where('active', true)->count(),
-            'inactive' => User::query()->where('active', false)->count(),
-            'super_admins' => User::query()
-                ->where('active', true)
-                ->whereHas('role', fn ($q) => $q->where('is_super_admin', true))
-                ->count(),
+            'total' => (int) ($statsRow->total ?? 0),
+            'active' => (int) ($statsRow->active_count ?? 0),
+            'inactive' => (int) ($statsRow->inactive_count ?? 0),
+            'super_admins' => (int) ($statsRow->super_admins ?? 0),
         ];
 
         return view('admin.users.index', compact(

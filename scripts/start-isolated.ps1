@@ -20,22 +20,23 @@ if (-not (Test-Path (Join-Path $projectRoot 'public\build\manifest.json'))) {
 }
 
 Set-Location $projectRoot
-$env:APP_ENV = 'isolated'
-$env:APP_DEBUG = 'true'
-$env:APP_URL = 'http://127.0.0.1:8000'
-$env:DB_CONNECTION = 'sqlite'
-$env:DB_DATABASE = Join-Path $projectRoot 'database\database-isolated.sqlite'
-$env:CACHE_STORE = 'file'
-$env:SESSION_DRIVER = 'file'
-$env:QUEUE_CONNECTION = 'sync'
-$env:MAIL_MAILER = 'log'
+$tmpPath = Join-Path $projectRoot 'storage\framework\tmp'
+if (-not (Test-Path $tmpPath)) {
+    New-Item -ItemType Directory -Force -Path $tmpPath | Out-Null
+}
+$env:TEMP = $tmpPath
+$env:TMP = $tmpPath
 
 & $phpExecutable -c $phpIni 'artisan' 'migrate' '--force'
 if ($LASTEXITCODE -ne 0) {
-    throw 'No se pudieron aplicar las migraciones del entorno aislado.'
+    throw 'No se pudieron aplicar las migraciones en MySQL. Verifica que Laragon o XAMPP (MySQL) esté iniciado y la base bodega_los_olivos exista.'
 }
 
-Write-Host 'Laravel disponible en http://127.0.0.1:8000. Presiona Ctrl+C para detenerlo.'
+& $phpExecutable -c $phpIni 'artisan' 'route:cache'
+& $phpExecutable -c $phpIni 'artisan' 'event:cache'
+& $phpExecutable -c $phpIni 'artisan' 'view:cache'
+
+Write-Host 'Laravel (MySQL) disponible en http://127.0.0.1:8000. Presiona Ctrl+C para detenerlo.'
 & $phpExecutable -c $phpIni 'artisan' 'serve' '--host=127.0.0.1' '--port=8000'
 if ($LASTEXITCODE -ne 0) {
     throw 'El servidor Laravel se cerró con un error.'

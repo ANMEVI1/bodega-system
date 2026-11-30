@@ -29,6 +29,103 @@ class InputGuard
     }
 
     /**
+     * Neutralize HTML/JavaScript/XSS payloads from any textbox input while preserving valid Spanish text.
+     */
+    public static function sanitizeHtml(?string $value): string
+    {
+        $cleaned = self::cleanText($value);
+        if ($cleaned === '') {
+            return '';
+        }
+
+        // Decode obfuscated angle-bracket HTML entities (e.g. &lt;script&gt;, &#60;img) before stripping tags.
+        $cleaned = preg_replace_callback(
+            '/&(?:#0*60|#x0*3c|lt);/i',
+            fn (): string => '<',
+            $cleaned
+        ) ?? $cleaned;
+        $cleaned = preg_replace_callback(
+            '/&(?:#0*62|#x0*3e|gt);/i',
+            fn (): string => '>',
+            $cleaned
+        ) ?? $cleaned;
+
+        // Remove executable or embedded HTML blocks including their inner body.
+        $cleaned = preg_replace(
+            '/<(script|style|iframe|object|embed|svg|math|applet|form|template)\b[^>]*>[\s\S]*?<\/\1\s*>/iu',
+            '',
+            $cleaned
+        ) ?? $cleaned;
+
+        // Remove remaining HTML tags (including malformed/unclosed opening tags like <img src=x onerror=...).
+        $cleaned = strip_tags($cleaned);
+        $cleaned = preg_replace('/<\s*\/?\s*[a-z!][a-z0-9:-]*\b[^>]*>?/iu', '', $cleaned) ?? $cleaned;
+
+        // Strip dangerous URI schemes and inline JS event handlers if passed outside tags.
+        $cleaned = preg_replace('/\b(?:javascript|vbscript)\s*:[^\s]*/iu', '', $cleaned) ?? $cleaned;
+        $cleaned = preg_replace('/\bdata\s*:\s*text\/html[^\s]*/iu', '', $cleaned) ?? $cleaned;
+        $cleaned = preg_replace(
+            '/\bon(?:abort|animationstart|blur|change|click|dblclick|error|focus|input|keydown|keypress|keyup|load|mousedown|mouseenter|mouseleave|mousemove|mouseout|mouseover|mouseup|pointerenter|reset|resize|scroll|select|submit|transitionend|unload)\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/iu',
+            '',
+            $cleaned
+        ) ?? $cleaned;
+
+        return trim($cleaned);
+    }
+
+    /**
+     * Detect whether a text input contains raw or obfuscated HTML/XSS injection markup.
+     */
+    public static function containsHtmlInjection(?string $value): bool
+    {
+        if ($value === null || trim($value) === '') {
+            return false;
+        }
+
+        return preg_match('/<\s*\/?\s*[a-z!][a-z0-9:-]*\b|&(?:#0*60|#x0*3c|lt);\s*\/?\s*[a-z!]|\b(?:javascript|vbscript)\s*:|\bdata\s*:\s*text\/html|\bon(?:click|error|load|mouseover|focus|submit|input)\s*=/iu', $value) === 1;
+    }
+
+    /**
+     * Detect high-confidence SQL injection attack patterns in textbox inputs without false positives on Spanish prose.
+     */
+    public static function containsSqlInjection(?string $value): bool
+    {
+        if ($value === null || trim($value) === '') {
+            return false;
+        }
+
+        $text = self::cleanText($value);
+
+        $patterns = [
+            // Quoted boolean tautologies: ' OR '1'='1, ' OR 1=1, " OR "a"="a
+            '/[\'"`]\s*(?:or|and)\s+[\'"`]?\d+[\'"`]?\s*=\s*[\'"`]?\d+[\'"`]?/iu',
+            '/[\'"`]\s*(?:or|and)\s+[\'"`]?[a-z_]{1,30}[\'"`]?\s*=\s*[\'"`]?[a-z_]{1,30}[\'"`]?/iu',
+            '/\b(?:or|and)\s+1\s*=\s*1\b/iu',
+            '/[\'"`]\s*or\s+true\b/iu',
+            // Stacked SQL DDL/DML commands after semicolon: '; DROP TABLE users;--
+            '/;\s*(?:drop|delete|truncate|alter|insert|update|create|replace|grant|revoke|exec|execute|shutdown)\s+(?:table|database|schema|from|into|user|all|[a-z_]+)/iu',
+            // UNION SELECT and schema enumeration
+            '/\bunion\s+(?:all\s+)?select\b/iu',
+            '/\bselect\b[\s\S]{1,100}\bfrom\s+(?:information_schema|mysql\.|sys\.|users|products|clients|sales|roles|permissions)\b/iu',
+            // Time-based blind SQLi and file read/write functions
+            '/\b(?:sleep|benchmark|pg_sleep|load_file)\s*\(/iu',
+            '/\bwaitfor\s+delay\b/iu',
+            '/\binto\s+(?:outfile|dumpfile)\b/iu',
+            // SQL comment terminators after quote/semicolon or inline block comments
+            '/[\'";]\s*--(?:\s|$)/u',
+            '/\/\*[\s\S]*?\*\//u',
+        ];
+
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $text) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Validate a person's name: allows letters (including Spanish accents/ñ), spaces, dots, hyphens, and apostrophes.
      * Blocks digits and SQL/script characters.
      */

@@ -44,6 +44,10 @@ class User extends Authenticatable
 
     public function isSuperAdmin(): bool
     {
+        if ($this->relationLoaded('role')) {
+            return (bool) $this->role?->is_super_admin;
+        }
+
         if (! Schema::hasTable('roles')) {
             return true;
         }
@@ -64,7 +68,15 @@ class User extends Authenticatable
             return $this->cachedPermissionKeys = array_keys(Permission::CATALOG);
         }
 
-        if (! $this->role_id || ! Schema::hasTable('permissions')) {
+        if (! $this->role_id) {
+            return $this->cachedPermissionKeys = [];
+        }
+
+        if ($this->relationLoaded('role') && $this->role?->relationLoaded('permissions')) {
+            return $this->cachedPermissionKeys = $this->role->permissions->pluck('key')->values()->all();
+        }
+
+        if (! Schema::hasTable('permissions')) {
             return $this->cachedPermissionKeys = [];
         }
 
@@ -133,6 +145,7 @@ class User extends Authenticatable
         $candidates = [
             'admin.dashboard' => ['dashboard.view'],
             'admin.sales.index' => ['sales.view', 'sales.create'],
+            'site.pos' => ['pos.use'],
             'admin.products.index' => ['products.view', 'products.manage'],
             'admin.clients.index' => ['clients.view', 'clients.manage'],
             'admin.inventory.index' => ['inventory.view', 'products.manage'],

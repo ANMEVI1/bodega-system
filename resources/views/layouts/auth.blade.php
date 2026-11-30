@@ -6,18 +6,18 @@
     <title>@yield('title', 'Acceso') · NEXO Bodega</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,600..900;1,9..144,0..100,0..1,400..800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,600..900;1,9..144,0..100,0..1,400..800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,WONK,wght@0,9..144,0..100,0..1,600..900;1,9..144,0..100,0..1,400..800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
     <script>document.documentElement.classList.add('js-cinema');</script>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="admin-cinema relative grid min-h-screen place-items-center overflow-x-hidden bg-[#050508] px-4 py-10 antialiased text-zinc-100">
     <div class="fixed inset-0 -z-20 cinema-grid"></div>
-    <div class="fixed inset-0 z-50 cinema-grain"></div>
-    <div class="ambient fixed -left-40 -top-40 -z-10 size-[38rem] rounded-full blur-[130px]"></div>
-    <div class="ambient-amber fixed -bottom-44 -right-36 -z-10 size-[32rem] rounded-full blur-[130px] opacity-70"></div>
+    <div class="ambient fixed -left-40 -top-40 -z-10 size-[38rem] rounded-full"></div>
+    <div class="ambient-amber fixed -bottom-44 -right-36 -z-10 size-[32rem] rounded-full opacity-70"></div>
 
     <div class="relative w-full max-w-[440px]" data-cinema-enter>
-        <div class="absolute -inset-1 rounded-[2.2rem] bg-gradient-to-b from-fuchsia-500/20 via-violet-500/5 to-transparent blur-xl"></div>
+        <div class="absolute -inset-1 rounded-[2.2rem] bg-gradient-to-b from-fuchsia-500/20 via-violet-500/5 to-transparent"></div>
         <main class="panel spotlight-card relative rounded-[2rem] p-7 sm:p-9">
             <div class="mb-7 flex items-center justify-between">
                 <a href="{{ route('home') }}" class="group inline-flex items-center gap-3">

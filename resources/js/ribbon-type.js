@@ -233,23 +233,32 @@ export function initRibbonType(stageEl, options = {}) {
     let renderer;
     try {
         renderer = new THREE.WebGLRenderer({
-            antialias: true,
+            antialias: (window.devicePixelRatio || 1) <= 1.5,
             alpha: true,
-            powerPreference: 'high-performance',
+            powerPreference: 'default',
+            failIfMajorPerformanceCaveat: false,
         });
     } catch {
-        skeletonEl?.classList.add('hidden');
+        if (skeletonEl) {
+            skeletonEl.classList.remove('flex');
+            skeletonEl.classList.add('hidden');
+            skeletonEl.hidden = true;
+        }
         fallbackEl?.classList.remove('hidden');
         return;
     }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     renderer.setPixelRatio(dpr);
     renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
     renderer.domElement.className = 'block h-full w-full pointer-events-none select-none';
-    skeletonEl?.classList.add('hidden');
+    if (skeletonEl) {
+        skeletonEl.classList.remove('flex');
+        skeletonEl.classList.add('hidden');
+        skeletonEl.hidden = true;
+    }
     canvasHost.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -496,12 +505,14 @@ export function initRibbonType(stageEl, options = {}) {
 
     let rafId = 0;
     let isVisible = true;
+    let isDisposed = false;
+    let contextLost = false;
     let lastTime = performance.now();
     let elapsed = 0;
 
     const animate = (now) => {
         rafId = 0;
-        if (!isVisible || document.hidden) return;
+        if (isDisposed || contextLost || !isVisible || document.hidden) return;
 
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
         lastTime = now;
@@ -527,17 +538,27 @@ export function initRibbonType(stageEl, options = {}) {
             if (state.ripple.amp <= 0.001) state.ripple.amp = 0;
         }
 
-        updateRibbonVertices(ribbon, elapsed, state);
+        try {
+            updateRibbonVertices(ribbon, elapsed, state);
 
-        keyLight.position.x = 2.4 + state.ptrX * 2.2;
-        keyLight.position.y = 5.0 - state.ptrY * 1.4;
+            keyLight.position.x = 2.4 + state.ptrX * 2.2;
+            keyLight.position.y = 5.0 - state.ptrY * 1.4;
 
-        renderer.render(scene, camera);
-        rafId = requestAnimationFrame(animate);
+            renderer.render(scene, camera);
+        } catch {
+            stopLoop();
+            renderer.domElement.classList.add('hidden');
+            fallbackEl?.classList.remove('hidden');
+            return;
+        }
+
+        if (!isDisposed && !contextLost && isVisible && !document.hidden) {
+            rafId = requestAnimationFrame(animate);
+        }
     };
 
     const startLoop = () => {
-        if (!rafId && isVisible && !document.hidden) {
+        if (!isDisposed && !contextLost && !rafId && isVisible && !document.hidden) {
             lastTime = performance.now();
             rafId = requestAnimationFrame(animate);
         }
@@ -550,8 +571,9 @@ export function initRibbonType(stageEl, options = {}) {
         }
     };
 
+    let io = null;
     if ('IntersectionObserver' in window) {
-        const io = new IntersectionObserver((entries) => {
+        io = new IntersectionObserver((entries) => {
             entries.forEach((entry) => {
                 isVisible = entry.isIntersecting;
                 if (isVisible) startLoop();
@@ -561,10 +583,43 @@ export function initRibbonType(stageEl, options = {}) {
         io.observe(stageEl);
     }
 
-    document.addEventListener('visibilitychange', () => {
+    const onVisibilityChange = () => {
         if (document.hidden) stopLoop();
         else startLoop();
-    });
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    renderer.domElement.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        contextLost = true;
+        stopLoop();
+        renderer.domElement.classList.add('hidden');
+        fallbackEl?.classList.remove('hidden');
+    }, false);
+
+    renderer.domElement.addEventListener('webglcontextrestored', () => {
+        if (isDisposed) return;
+        contextLost = false;
+        renderer.domElement.classList.remove('hidden');
+        fallbackEl?.classList.add('hidden');
+        resize();
+        startLoop();
+    }, false);
+
+    const disposeRibbon = () => {
+        if (isDisposed) return;
+        isDisposed = true;
+        stopLoop();
+        ro.disconnect();
+        io?.disconnect();
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        window.removeEventListener('pagehide', disposeRibbon);
+        geometry.dispose();
+        texture.dispose();
+        material.dispose();
+        renderer.dispose();
+    };
+    window.addEventListener('pagehide', disposeRibbon);
 
     startLoop();
 }

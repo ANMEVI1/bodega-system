@@ -57,9 +57,15 @@
             </h1>
         </div>
         <div class="flex flex-wrap gap-2.5">
+            @if(auth()->user()?->hasAnyPermission(['pos.use', 'sales.create']))
+                <a href="{{ route('site.pos') }}" class="btn-primary text-xs">
+                    <x-icon name="shopping-bag" class="size-4" />
+                    <span>Punto de Venta (POS)</span>
+                </a>
+            @endif
             @if(auth()->user()?->hasPermission('sales.create'))
-                <a href="{{ route('admin.sales.index') }}" class="btn-primary text-xs">
-                    <x-icon name="plus" class="size-4" />
+                <a href="{{ route('admin.sales.index') }}" class="btn-subtle text-xs">
+                    <x-icon name="plus" class="size-4 text-zinc-400" />
                     <span>Registrar venta</span>
                 </a>
             @endif

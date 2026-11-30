@@ -10,10 +10,12 @@
             </h1>
         </div>
         <div class="flex gap-2.5">
-            <a href="{{ route('admin.export', ['type' => 'sales']) }}" class="btn-subtle text-xs">
-                <x-icon name="download" class="size-4 text-zinc-400" />
-                <span>Excel (CSV)</span>
-            </a>
+            @if(auth()->user()?->hasPermission('exports.download'))
+                <a href="{{ route('admin.export', ['type' => 'sales']) }}" class="btn-subtle text-xs">
+                    <x-icon name="file-spreadsheet" class="size-4 text-emerald-500" />
+                    <span>Excel (.xlsx)</span>
+                </a>
+            @endif
             <button type="button" onclick="window.print()" class="btn-subtle text-xs">
                 <x-icon name="printer" class="size-4 text-zinc-400" />
                 <span>Imprimir / PDF</span>
@@ -135,12 +137,26 @@
                     <p class="text-[11px] font-bold uppercase tracking-[.16em] text-zinc-400">Movimientos</p>
                     <h2 class="mt-1 text-lg font-extrabold text-white">Historial de ventas</h2>
                 </div>
-                <form method="GET" class="print:hidden">
+                <form method="GET" class="flex flex-wrap items-center gap-2 print:hidden">
+                    <input
+                        class="field py-2 text-xs sm:w-48"
+                        type="search"
+                        name="q"
+                        value="{{ request('q') }}"
+                        placeholder="Buscar ref., producto o cliente..."
+                        aria-label="Buscar ventas"
+                    >
+                    <select class="field py-2 text-xs" name="status" onchange="this.form.submit()">
+                        <option value="">Todos los estados</option>
+                        <option value="paid" @selected(request('status') === 'paid')>Pagada</option>
+                        <option value="pending" @selected(request('status') === 'pending')>Pendiente</option>
+                    </select>
                     <select class="field py-2 text-xs" name="period" onchange="this.form.submit()">
                         <option value="">Todo el historial</option>
                         <option value="month" @selected(request('period') === 'month')>Último mes</option>
                         <option value="quarter" @selected(request('period') === 'quarter')>Este trimestre</option>
                     </select>
+                    <button type="submit" class="btn-subtle py-2 text-xs">Filtrar</button>
                 </form>
             </div>
 

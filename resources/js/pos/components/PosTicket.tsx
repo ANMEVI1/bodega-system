@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Banknote,
@@ -113,6 +113,14 @@ export function PosTicket({
   useEffect(() => {
     pendingProposalRef.current = pendingAiProposal;
   }, [pendingAiProposal]);
+
+  const { data: aiStatus } = useQuery({
+    queryKey: ["pos", "ai-status"],
+    queryFn: posApi.getAiStatus,
+    staleTime: 30_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
 
   const total = useMemo(
     () =>
@@ -263,6 +271,8 @@ export function PosTicket({
     isSupported: voiceSupported,
     ttsSupported,
     isListening,
+    isTranscribing,
+    usingLocalStt,
     isSpeaking,
     isHandsFreeMode,
     toggleHandsFreeMode,
@@ -314,6 +324,7 @@ export function PosTicket({
   useEffect(() => {
     if (voiceError) {
       toast.error(voiceError);
+      document.getElementById("pos-ai-input")?.focus();
       clearError();
     }
   }, [voiceError, clearError]);
@@ -335,10 +346,45 @@ export function PosTicket({
     <aside className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#192315]/16 bg-[#FAF7EF] shadow-xs">
       {/* Barra rápida IA + Voz Manos Libres */}
       <div className="border-b border-[#192315]/14 bg-[#A44A28]/8 p-3 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[#A44A28]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#A44A28]">
             <Sparkles className="h-3.5 w-3.5 text-[#A44A28]" />
             <span>Pedido rápido con IA y Voz</span>
+            {aiStatus && (
+              <span
+                title={
+                  aiStatus.ok
+                    ? aiStatus.message
+                    : aiStatus.fallbackLocal
+                      ? `${aiStatus.message} Respaldo local rápido activo.`
+                      : aiStatus.message
+                }
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                  aiStatus.ok
+                    ? "border-[#263822]/25 bg-[#263822]/10 text-[#263822]"
+                    : aiStatus.fallbackLocal
+                      ? "border-[#B7791F]/35 bg-[#B7791F]/12 text-[#875813]"
+                      : "border-[#9F2B2B]/30 bg-[#9F2B2B]/10 text-[#9F2B2B]",
+                )}
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    aiStatus.ok
+                      ? "bg-[#263822]"
+                      : aiStatus.fallbackLocal
+                        ? "bg-[#B7791F]"
+                        : "bg-[#9F2B2B]",
+                  )}
+                />
+                {aiStatus.ok
+                  ? `Ollama · ${aiStatus.model}`
+                  : aiStatus.fallbackLocal
+                    ? "Modo local"
+                    : "IA offline"}
+              </span>
+            )}
           </div>
 
           {ttsSupported && (
@@ -374,12 +420,13 @@ export function PosTicket({
           )}
         </div>
 
-        <form onSubmit={handleAiSubmit} className="flex items-center gap-1.5">
+        <form onSubmit={handleAiSubmit} className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
+            disabled={isTranscribing}
             onClick={() => {
               if (!voiceSupported) {
-                toast.info("Tu navegador no soporta dictado por voz. Usa Chrome o Edge.");
+                toast.info("Tu navegador no soporta micrófono.");
                 return;
               }
               if (isListening) {
@@ -388,16 +435,18 @@ export function PosTicket({
                 startListening();
               }
             }}
-            aria-label={isListening ? "Detener micrófono" : "Dictar productos por voz"}
+            aria-label={isTranscribing ? "Procesando voz" : isListening ? "Detener y enviar audio" : "Dictar productos por voz"}
             title={
               !voiceSupported
                 ? "Dictado por voz no disponible"
-                : isListening
-                  ? "Detener micrófono"
-                  : "Dictar pedido"
+                : isTranscribing
+                  ? "Transcribiendo audio local..."
+                  : isListening
+                    ? "Toca para finalizar"
+                    : "Dictar pedido"
             }
             className={cn(
-              "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors cursor-pointer",
+              "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors cursor-pointer disabled:opacity-70",
               isListening
                 ? "border-[#9F2B2B] bg-[#9F2B2B] text-white"
                 : voiceSupported
@@ -408,10 +457,16 @@ export function PosTicket({
             {isListening && (
               <span className="absolute inset-0 animate-ping rounded-xl bg-[#9F2B2B]/35 pointer-events-none" />
             )}
-            {isListening ? <MicOff className="relative h-4.5 w-4.5" /> : <Mic className="h-4.5 w-4.5" />}
+            {isTranscribing ? (
+              <Loader2 className="h-4.5 w-4.5 animate-spin" />
+            ) : isListening ? (
+              <MicOff className="relative h-4.5 w-4.5" />
+            ) : (
+              <Mic className="h-4.5 w-4.5" />
+            )}
           </button>
 
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1">
             <Sparkles className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A44A28]/70" />
             <input
               id="pos-ai-input"
@@ -454,7 +509,7 @@ export function PosTicket({
           </button>
         )}
 
-        {/* Banner de escucha activa con transcripción en vivo */}
+        {/* Banner de escucha activa con transcripción en vivo o micrófono local */}
         {isListening && (
           <div className="flex items-center justify-between gap-2 rounded-xl border border-[#9F2B2B]/25 bg-[#9F2B2B]/10 px-3 py-1.5 text-xs font-semibold text-[#9F2B2B]">
             <span className="flex min-w-0 items-center gap-2">
@@ -463,7 +518,11 @@ export function PosTicket({
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-[#9F2B2B]" />
               </span>
               <span className="truncate">
-                {transcript ? `“${transcript}”` : "Escuchando pedido..."}
+                {transcript
+                  ? `“${transcript}”`
+                  : usingLocalStt
+                    ? "Escuchando micrófono local… Habla y haz pausa"
+                    : "Escuchando pedido..."}
               </span>
             </span>
             <button
@@ -471,8 +530,15 @@ export function PosTicket({
               onClick={stopListening}
               className="shrink-0 text-[11px] font-bold underline cursor-pointer"
             >
-              Detener
+              {usingLocalStt ? "Enviar" : "Detener"}
             </button>
+          </div>
+        )}
+
+        {isTranscribing && (
+          <div className="flex items-center gap-2 rounded-xl border border-[#A44A28]/25 bg-white px-3 py-1.5 text-xs font-semibold text-[#7A3217]">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#A44A28]" />
+            <span>Reconociendo voz localmente…</span>
           </div>
         )}
       </div>

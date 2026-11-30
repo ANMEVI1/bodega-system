@@ -68,6 +68,11 @@ class Permission extends Model
             'name' => 'Registrar nuevas ventas',
             'description' => 'Emitir ventas rápidas descontando inventario.',
         ],
+        'pos.use' => [
+            'module' => 'Ventas y Reportes',
+            'name' => 'Usar Punto de Venta (POS)',
+            'description' => 'Acceder a la caja táctil, dictado por voz/IA y cobro POS.',
+        ],
         'exports.download' => [
             'module' => 'Ventas y Reportes',
             'name' => 'Exportar reportes CSV / Excel',

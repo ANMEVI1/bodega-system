@@ -68,8 +68,21 @@ export interface PosAiCartResponse {
   mensaje: string;
   mensaje_voz: string;
   requiere_confirmacion: boolean;
+  modoLocal?: boolean;
   tokensUsados: number;
   tiempoRespuestaMs: number;
+}
+
+export interface PosAiStatus {
+  ok: boolean;
+  status: string;
+  baseUrl: string;
+  model: string;
+  modelAvailable: boolean;
+  installedModels: string[];
+  fallbackLocal: boolean;
+  message: string;
+  latencyMs: number;
 }
 
 export interface PosCheckoutItemPayload {

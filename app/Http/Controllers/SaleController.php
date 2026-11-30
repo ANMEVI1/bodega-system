@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Client;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Support\InputGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -15,21 +17,42 @@ class SaleController extends Controller
 {
     public function index(Request $request): View
     {
-        $period = $request->string('period')->value();
+        $period = $request->string('period')->trim()->value();
+        $status = $request->string('status')->trim()->value();
+        $search = $request->string('q')->trim()->value();
+
         $sales = Sale::query()->with(['product', 'client'])
             ->when($period === 'quarter', fn ($query) => $query->whereDate('sold_at', '>=', now()->startOfQuarter()))
             ->when($period === 'month', fn ($query) => $query->whereDate('sold_at', '>=', now()->startOfMonth()))
+            ->when(in_array($status, ['paid', 'pending'], true), fn ($query) => $query->where('status', $status))
+            ->when($search !== '', function ($query) use ($search): void {
+                $escaped = InputGuard::escapeLike($search);
+                $query->where(function ($sub) use ($escaped): void {
+                    $sub->where('reference', 'like', "%{$escaped}%")
+                        ->orWhereHas('product', fn ($p) => $p->where('name', 'like', "%{$escaped}%"))
+                        ->orWhereHas('client', fn ($c) => $c->where('name', 'like', "%{$escaped}%"));
+                });
+            })
             ->latest('sold_at')->latest()->paginate(15)->withQueryString();
-        $month = Sale::query()->where('status', 'paid')->whereDate('sold_at', '>=', now()->startOfMonth());
-        $quarter = Sale::query()->where('status', 'paid')->whereDate('sold_at', '>=', now()->startOfQuarter());
+
+        $monthStartDate = now()->startOfMonth()->toDateString();
+        $quarterStartDate = now()->startOfQuarter()->toDateString();
+        $salesKpis = Sale::query()
+            ->where('status', 'paid')
+            ->whereDate('sold_at', '>=', $quarterStartDate)
+            ->selectRaw(
+                'COALESCE(SUM(total), 0) as quarter_revenue, COALESCE(SUM(CASE WHEN DATE(sold_at) >= ? THEN total ELSE 0 END), 0) as month_revenue, COALESCE(SUM(CASE WHEN DATE(sold_at) >= ? THEN total - quantity * unit_cost ELSE 0 END), 0) as month_profit',
+                [$monthStartDate, $monthStartDate]
+            )
+            ->first();
 
         return view('admin.sales.index', [
             'sales' => $sales,
-            'products' => Product::query()->where('active', true)->orderBy('name')->get(),
-            'clients' => Client::query()->orderBy('name')->get(),
-            'monthRevenue' => (clone $month)->sum('total'),
-            'monthProfit' => (clone $month)->selectRaw('COALESCE(SUM(total - quantity * unit_cost), 0) as profit')->value('profit'),
-            'quarterRevenue' => $quarter->sum('total'),
+            'products' => Product::query()->where('active', true)->orderBy('name')->get(['id', 'name', 'selling_price', 'cost', 'unit_expense', 'stock', 'unit']),
+            'clients' => Client::query()->orderBy('name')->get(['id', 'name']),
+            'monthRevenue' => (float) ($salesKpis->month_revenue ?? 0),
+            'monthProfit' => (float) ($salesKpis->month_profit ?? 0),
+            'quarterRevenue' => (float) ($salesKpis->quarter_revenue ?? 0),
         ]);
     }
 
@@ -62,6 +85,9 @@ class SaleController extends Controller
                 'status' => $data['status'],
             ]);
             $product->decrement('stock', $quantity);
+            Cache::forget('admin:nav_badges_v1');
+            Cache::forget('site:home_payload_v2');
+            Cache::forget('admin:dashboard_kpis_v2');
         });
 
         return redirect()->route('admin.sales.index')->with('success', 'Venta registrada y stock actualizado.');

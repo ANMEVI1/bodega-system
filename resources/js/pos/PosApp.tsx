@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Store } from "lucide-react";
+import { LayoutDashboard, LogOut, ShieldCheck, Store } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { getErrorMessage, posApi } from "@pos/api";
 import { PosCatalogo } from "@pos/components/PosCatalogo";
@@ -27,6 +27,10 @@ export interface PosAppProps {
   businessName: string;
   currency: string;
   homeUrl: string;
+  adminUrl: string;
+  logoutUrl: string;
+  operatorName: string;
+  operatorRole: string;
 }
 
 const queryClient = new QueryClient({
@@ -43,7 +47,19 @@ const POS_QUERY_KEYS = {
   clientes: ["pos", "clientes"] as const,
 };
 
-function PosWorkspace({ businessName, currency, homeUrl }: PosAppProps) {
+function PosWorkspace({
+  businessName,
+  currency,
+  homeUrl,
+  adminUrl,
+  logoutUrl,
+  operatorName,
+  operatorRole,
+}: PosAppProps) {
+  const csrfToken =
+    typeof document !== "undefined"
+      ? document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") ?? ""
+      : "";
   const qc = useQueryClient();
   const moneda = currency || "PEN";
 
@@ -441,12 +457,41 @@ function PosWorkspace({ businessName, currency, homeUrl }: PosAppProps) {
           </div>
         </div>
 
-        <a
-          href={homeUrl}
-          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[#192315]/22 bg-white px-3 py-1.5 text-xs font-semibold text-[#192315] transition-colors hover:border-[#192315] hover:bg-[#FAF7EF]"
-        >
-          <span>← Volver a la tienda</span>
-        </a>
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden items-center gap-1.5 rounded-xl border border-[#263822]/20 bg-[#263822]/8 px-2.5 py-1.5 text-[11px] font-semibold text-[#263822] md:inline-flex">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#263822]" />
+            <span className="max-w-36 truncate">{operatorName}</span>
+            <span className="text-[#263822]/45">·</span>
+            <span className="text-[#595548]">{operatorRole}</span>
+          </div>
+
+          <a
+            href={adminUrl}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[#192315]/22 bg-[#192315] px-3 py-1.5 text-xs font-semibold text-[#F4EFE4] transition-colors hover:bg-[#263822]"
+          >
+            <LayoutDashboard className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Panel Admin</span>
+          </a>
+
+          <a
+            href={homeUrl}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[#192315]/22 bg-white px-3 py-1.5 text-xs font-semibold text-[#192315] transition-colors hover:border-[#192315] hover:bg-[#FAF7EF]"
+          >
+            <span>← Tienda</span>
+          </a>
+
+          <form method="POST" action={logoutUrl} className="inline">
+            <input type="hidden" name="_token" value={csrfToken} />
+            <button
+              type="submit"
+              title="Cerrar sesión"
+              className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[#9F2B2B]/25 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#9F2B2B] transition-colors hover:bg-[#9F2B2B]/10 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Salir</span>
+            </button>
+          </form>
+        </div>
       </header>
 
       {/* Workspace 65% / 35% */}
@@ -518,7 +563,7 @@ export function PosApp(props: PosAppProps) {
   return (
     <QueryClientProvider client={queryClient}>
       <PosWorkspace {...props} />
-      <Toaster richColors position="top-right" />
+      <Toaster richColors position="bottom-left" />
     </QueryClientProvider>
   );
 }

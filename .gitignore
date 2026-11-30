@@ -20,10 +20,7 @@
 /public/storage
 /storage/*.key
 /storage/pail
-/.env.isolated
-/database/database-isolated.sqlite*
 /vendor
 Homestead.json
 Homestead.yaml
 Thumbs.db
-/garden-skills/

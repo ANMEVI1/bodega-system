@@ -24,13 +24,15 @@ Este documento describe la migración puntual del módulo **Punto de Venta / Caj
 
 ### Configuración PHP / Laravel
 - Cliente HTTP nativo de Laravel (`Illuminate\Support\Facades\Http`) para consumir la API local de Ollama (`/api/chat`).
-- Configuración en `config/services.php` bajo la clave `ollama` y variables de entorno en `.env.example`:
+- Configuración optimizada para modelo rápido `qwen2.5:3b` en `config/services.php` bajo la clave `ollama` y variables de entorno en `.env`, `.env.isolated` y `.env.example`:
   - `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`)
-  - `OLLAMA_MODEL` (default `qwen2.5:14b`)
-  - `OLLAMA_TEMPERATURE` (default `0.1`)
-  - `OLLAMA_TIMEOUT_MS` (default `90000`)
+  - `OLLAMA_MODEL` (default `qwen2.5:3b`)
+  - `OLLAMA_TEMPERATURE` (default `0.05`)
+  - `OLLAMA_TOP_P` (default `0.9`)
+  - `OLLAMA_TIMEOUT_MS` (default `45000`)
   - `OLLAMA_KEEP_ALIVE` (default `30m`)
-  - `OLLAMA_NUM_CTX` (default `4096`)
+  - `OLLAMA_NUM_CTX` (default `2048`)
+  - `OLLAMA_NUM_PREDICT` (default `512`)
 
 ---
 
@@ -38,8 +40,8 @@ Este documento describe la migración puntual del módulo **Punto de Venta / Caj
 
 El servicio `App\Services\PosAiService` procesa los pedidos en lenguaje natural enviados a `POST /api/pos/ai-cart`:
 
-1. **Selección de catálogo para el prompt:** Carga productos activos (`active = true`) y formatea hasta `MAX_PRODUCTOS_PROMPT` (80) líneas con formato `[id | nombre | S/ precio | stock unidad]`. Si el catálogo supera el límite, prioriza productos por puntaje léxico frente a los tokens del mensaje.
-2. **System Prompt (`SYSTEM_PROMPT_POS_CART`):** Instruye a `qwen2.5:14b` (configurable vía `OLLAMA_MODEL`) a devolver únicamente un JSON válido (`format: "json"`, `stream: false`) con:
+1. **Selección de catálogo para el prompt:** Carga productos activos (`active = true`) y formatea hasta `MAX_PRODUCTOS_PROMPT` (45) líneas con formato `[id | nombre | S/ precio | stock unidad]` para encajar con holgura dentro de `num_ctx=2048` en `qwen2.5:3b`. Si el catálogo supera el límite, prioriza productos por puntaje léxico frente a los tokens del mensaje.
+2. **System Prompt (`SYSTEM_PROMPT_POS_CART`):** Instruye a `qwen2.5:3b` (configurable vía `OLLAMA_MODEL`) a devolver únicamente un JSON válido (`format: "json"`, `stream: false`) con:
    - `items`: `[{ "productoId": number, "nombre": string, "cantidad": number }]`
    - `noEncontrados`: términos no hallados en catálogo
    - `metodoPago`: `"EFECTIVO" | "YAPE" | "PLIN" | "TRANSFERENCIA" | "TARJETA" | "FIADO" | null`
@@ -146,11 +148,14 @@ Implementado en `resources/js/pos/hooks/useVoiceAssistant.ts` y conectado en `re
    ```powershell
    php artisan migrate
    ```
-2. **Iniciar Ollama local con el modelo configurado:**
+2. **Iniciar Ollama local con el modelo configurado (`qwen2.5:3b`):**
    ```powershell
    ollama serve
-   ollama pull qwen2.5:14b
+   ollama pull qwen2.5:3b
+   # Verificar conectividad y pre-cargar en memoria:
+   .\.tools\php-8.3.37-nts-Win32-vs16-x64\php.exe -c .\.tools\php-8.3.37-nts-Win32-vs16-x64\php.ini artisan ollama:check --warm
    ```
+   > **Respaldo local (`OLLAMA_FALLBACK_LOCAL=true`):** En `.env`, si Ollama no está encendido o aún no se ha descargado `qwen2.5:3b`, el POS activa automáticamente un intérprete local determinístico (`Modo local`) para que el dictado por voz y el carrito rápido sigan funcionando sin bloquear caja.
 3. **Compilar assets de frontend (o ejecutar en modo desarrollo):**
    ```powershell
    npm run build

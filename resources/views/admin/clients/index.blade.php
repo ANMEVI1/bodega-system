@@ -23,10 +23,12 @@
             </div>
             <button class="btn-subtle text-xs">Buscar</button>
         </form>
-        <a href="{{ route('admin.export', ['type' => 'clients']) }}" class="btn-subtle text-xs">
-            <x-icon name="download" class="size-4 text-zinc-400" />
-            <span>Excel (CSV)</span>
-        </a>
+        @if(auth()->user()?->hasPermission('exports.download'))
+            <a href="{{ route('admin.export', ['type' => 'clients']) }}" class="btn-subtle text-xs">
+                <x-icon name="file-spreadsheet" class="size-4 text-emerald-500" />
+                <span>Excel (.xlsx)</span>
+            </a>
+        @endif
     </div>
 
     <section data-reveal class="panel mt-5 overflow-hidden rounded-3xl">

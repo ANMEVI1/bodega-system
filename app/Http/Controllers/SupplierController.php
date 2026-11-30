@@ -8,6 +8,7 @@ use App\Support\InputGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -17,10 +18,11 @@ class SupplierController extends Controller
 {
     public function index(Request $request): View
     {
-        $hasStatus = Schema::hasColumn('suppliers', 'status');
-        $hasTaxId = Schema::hasColumn('suppliers', 'tax_id');
-        $hasAddress = Schema::hasColumn('suppliers', 'address');
-        $hasPaymentTerms = Schema::hasColumn('suppliers', 'payment_terms');
+        $schemaInfo = $this->supplierSchemaInfo();
+        $hasStatus = in_array('status', $schemaInfo['columns'], true);
+        $hasTaxId = in_array('tax_id', $schemaInfo['columns'], true);
+        $hasAddress = in_array('address', $schemaInfo['columns'], true);
+        $hasPaymentTerms = in_array('payment_terms', $schemaInfo['columns'], true);
 
         $search = $request->string('q')->trim()->value();
         $escapedSearch = $search !== '' ? InputGuard::escapeLike($search) : '';
@@ -65,7 +67,7 @@ class SupplierController extends Controller
         // Estadísticas acumuladas por producto directamente desde supplier_purchases
         // sin consultar ni acoplarse al módulo Productos (en desarrollo por otro integrante).
         $supplierIds = $suppliers->getCollection()->pluck('id');
-        $productStatsBySupplier = $this->aggregateProductStats($supplierIds);
+        $productStatsBySupplier = $this->aggregateProductStats($supplierIds, $schemaInfo['has_purchases']);
 
         $suppliers->getCollection()->transform(function (Supplier $supplier) use ($productStatsBySupplier): Supplier {
             $stats = $productStatsBySupplier->get($supplier->id, collect());
@@ -89,13 +91,22 @@ class SupplierController extends Controller
             return $supplier;
         });
 
+        $supplierAggSql = $hasStatus
+            ? "COUNT(*) as total_suppliers, COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) as active_suppliers, COUNT(DISTINCT NULLIF(specialty, '')) as specialties_count"
+            : "COUNT(*) as total_suppliers, COUNT(*) as active_suppliers, COUNT(DISTINCT NULLIF(specialty, '')) as specialties_count";
+        $supplierAgg = Supplier::query()->selectRaw($supplierAggSql)->first();
+
+        $purchaseAgg = $schemaInfo['has_purchases']
+            ? SupplierPurchase::query()->selectRaw('COALESCE(SUM(total), 0) as total_invested, COUNT(*) as total_orders, COUNT(DISTINCT product_id) as tracked_products')->first()
+            : null;
+
         $portfolioStats = [
-            'total_suppliers' => Supplier::query()->count(),
-            'active_suppliers' => $hasStatus ? Supplier::query()->where('status', 'active')->count() : Supplier::query()->count(),
-            'specialties_count' => Supplier::query()->whereNotNull('specialty')->where('specialty', '!=', '')->distinct('specialty')->count('specialty'),
-            'total_invested' => (float) SupplierPurchase::query()->sum('total'),
-            'total_orders' => SupplierPurchase::query()->count(),
-            'tracked_products' => SupplierPurchase::query()->distinct('product_id')->count('product_id'),
+            'total_suppliers' => (int) ($supplierAgg->total_suppliers ?? 0),
+            'active_suppliers' => (int) ($supplierAgg->active_suppliers ?? 0),
+            'specialties_count' => (int) ($supplierAgg->specialties_count ?? 0),
+            'total_invested' => (float) ($purchaseAgg->total_invested ?? 0),
+            'total_orders' => (int) ($purchaseAgg->total_orders ?? 0),
+            'tracked_products' => (int) ($purchaseAgg->tracked_products ?? 0),
         ];
 
         $specialties = Supplier::query()
@@ -156,9 +167,19 @@ class SupplierController extends Controller
         return redirect()->route('admin.suppliers.index')->with('success', 'Proveedor eliminado de la cartera.');
     }
 
-    private function aggregateProductStats(Collection $supplierIds): Collection
+    private function supplierSchemaInfo(): array
     {
-        if ($supplierIds->isEmpty() || ! Schema::hasTable('supplier_purchases')) {
+        return Cache::remember('schema:suppliers_info_v1', now()->addMinutes(5), function (): array {
+            return [
+                'columns' => Schema::getColumnListing('suppliers'),
+                'has_purchases' => Schema::hasTable('supplier_purchases'),
+            ];
+        });
+    }
+
+    private function aggregateProductStats(Collection $supplierIds, bool $hasPurchases = true): Collection
+    {
+        if ($supplierIds->isEmpty() || ! $hasPurchases) {
             return collect();
         }
 
@@ -182,9 +203,10 @@ class SupplierController extends Controller
     private function filteredAttributes(array $data): array
     {
         $optionalColumns = ['tax_id', 'address', 'payment_terms', 'status', 'whatsapp_template'];
+        $existingColumns = $this->supplierSchemaInfo()['columns'];
 
         foreach ($optionalColumns as $column) {
-            if (! Schema::hasColumn('suppliers', $column)) {
+            if (! in_array($column, $existingColumns, true)) {
                 unset($data[$column]);
             }
         }

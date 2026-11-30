@@ -78,10 +78,17 @@ class BodegaCatalogSeeder extends Seeder
         ];
 
         foreach ($products as $item) {
-            Product::query()->firstOrCreate(
+            $imagePath = 'images/products/'.strtolower($item['sku']).'.jpg';
+            $product = Product::query()->firstOrCreate(
                 ['sku' => $item['sku']],
-                $item + ['category_id' => $categoriesByName[$item['category']] ?? null]
+                $item + [
+                    'image_path' => $imagePath,
+                    'category_id' => $categoriesByName[$item['category']] ?? null,
+                ]
             );
+            if (! $product->image_path) {
+                $product->update(['image_path' => $imagePath]);
+            }
         }
 
         $clients = [

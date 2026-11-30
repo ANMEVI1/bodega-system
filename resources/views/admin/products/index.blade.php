@@ -69,10 +69,12 @@
                 <a href="{{ route('admin.products.index') }}" class="btn-subtle text-xs text-zinc-400">Limpiar</a>
             @endif
         </form>
-        <a href="{{ route('admin.export', ['type' => 'products']) }}" class="btn-subtle text-xs">
-            <x-icon name="download" class="size-4 text-zinc-400" />
-            <span>Excel (CSV)</span>
-        </a>
+        @if(auth()->user()?->hasPermission('exports.download'))
+            <a href="{{ route('admin.export', ['type' => 'products']) }}" class="btn-subtle text-xs">
+                <x-icon name="file-spreadsheet" class="size-4 text-emerald-500" />
+                <span>Excel (.xlsx)</span>
+            </a>
+        @endif
     </div>
 
     @if($lowStockCount)
@@ -104,14 +106,27 @@
                         @endphp
                         <tr class="table-row">
                             <td class="px-6 py-4">
-                                <a href="{{ route('admin.products.show', $product) }}" class="font-bold text-white transition hover:text-fuchsia-300">
-                                    {{ $product->name }}
-                                </a>
-                                <p class="mt-1 flex items-center gap-2 text-[11px] text-zinc-500">
-                                    <span class="font-mono-num">{{ $product->sku ?: 'Sin SKU' }}</span>
-                                    <span>·</span>
-                                    <span class="rounded-md border px-1.5 py-0.5 text-[10px] {{ $product->categoryRelation ? $product->categoryRelation->color_badge_class : 'border-white/10 bg-white/[.05] text-zinc-300' }}">{{ $product->category }}</span>
-                                </p>
+                                <div class="flex items-center gap-3">
+                                    <img
+                                        src="{{ $product->image_url }}"
+                                        alt="{{ $product->name }}"
+                                        width="44"
+                                        height="44"
+                                        loading="lazy"
+                                        decoding="async"
+                                        class="size-11 shrink-0 rounded-xl border border-white/10 bg-[#F4EFE4] object-cover"
+                                    >
+                                    <div class="min-w-0">
+                                        <a href="{{ route('admin.products.show', $product) }}" class="font-bold text-white transition hover:text-fuchsia-300">
+                                            {{ $product->name }}
+                                        </a>
+                                        <p class="mt-1 flex items-center gap-2 text-[11px] text-zinc-500">
+                                            <span class="font-mono-num">{{ $product->sku ?: 'Sin SKU' }}</span>
+                                            <span>·</span>
+                                            <span class="rounded-md border px-1.5 py-0.5 text-[10px] {{ $product->categoryRelation ? $product->categoryRelation->color_badge_class : 'border-white/10 bg-white/[.05] text-zinc-300' }}">{{ $product->category }}</span>
+                                        </p>
+                                    </div>
+                                </div>
                             </td>
                             <td class="px-4 py-4">
                                 <p class="font-mono-num text-[11px] text-zinc-400">

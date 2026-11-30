@@ -10,10 +10,12 @@
             </h1>
         </div>
         <div class="flex items-center gap-3">
-            <a href="{{ route('admin.export', ['type' => 'products']) }}" class="btn-subtle text-xs">
-                <x-icon name="download" class="size-4 text-zinc-400" />
-                <span>Exportar inventario (CSV)</span>
-            </a>
+            @if(auth()->user()?->hasPermission('exports.download'))
+                <a href="{{ route('admin.export', ['type' => 'inventory']) }}" class="btn-subtle text-xs">
+                    <x-icon name="file-spreadsheet" class="size-4 text-emerald-500" />
+                    <span>Excel Inventario (.xlsx)</span>
+                </a>
+            @endif
         </div>
     </div>
 

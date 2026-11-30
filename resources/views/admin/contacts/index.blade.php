@@ -2,12 +2,20 @@
 @section('title', 'Consultas web')
 @section('heading', 'Consultas de clientes')
 @section('content')
-    <div data-cinema-enter>
-        <p class="text-xs font-bold uppercase tracking-[.18em] text-fuchsia-300/90">Bandeja del sitio público</p>
-        <h1 class="mt-1 text-2xl font-extrabold tracking-tight text-white">
-            Consultas <span class="font-mono-num text-fuchsia-300">({{ $contacts->total() }})</span>
-        </h1>
-        <p class="mt-1.5 text-xs text-zinc-400">Los mensajes enviados desde el formulario de tu página web llegan aquí al instante.</p>
+    <div data-cinema-enter class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <p class="text-xs font-bold uppercase tracking-[.18em] text-fuchsia-300/90">Bandeja del sitio público</p>
+            <h1 class="mt-1 text-2xl font-extrabold tracking-tight text-white">
+                Consultas <span class="font-mono-num text-fuchsia-300">({{ $contacts->total() }})</span>
+            </h1>
+            <p class="mt-1.5 text-xs text-zinc-400">Los mensajes enviados desde el formulario de tu página web llegan aquí al instante.</p>
+        </div>
+        @if(auth()->user()?->hasPermission('exports.download'))
+            <a href="{{ route('admin.export', ['type' => 'contacts']) }}" class="btn-subtle text-xs">
+                <x-icon name="file-spreadsheet" class="size-4 text-emerald-500" />
+                <span>Excel (.xlsx)</span>
+            </a>
+        @endif
     </div>
 
     <div class="mt-6 grid gap-5 xl:grid-cols-2">
